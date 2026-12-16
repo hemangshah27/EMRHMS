@@ -103,3 +103,17 @@ describe('attention flags', () => {
     expect((await call(admin, 'POST', `/api/patients/${reg.patient.id}/flags`, { code: 'ATN-99' })).statusCode).toBe(400);
   });
 });
+
+describe('bunch of most used options', () => {
+  it('puts the options this clinic uses most first, then fills from the list', async () => {
+    const reg = (await call(admin, 'POST', '/api/patients', { patient: { name: 'Bunch Person', sex: 'F', ageYears: 50, mobile: '9825066666' }, consent: true, startVisit: { reason: 'VIS-01-001' } })).json();
+    const before = (await call(admin, 'GET', '/api/lists/frequent?field=VIS-02&limit=10')).json().options;
+    expect(before).toHaveLength(10);
+    const pick = before[9].code as string;
+    expect((await save(admin, reg.visit.id, 'VIS', [{ values: [{ field: 'VIS-02', code: pick, eye: 'RE' }] }, { values: [{ field: 'VIS-02', code: pick, eye: 'LE' }] }])).statusCode).toBe(200);
+    const after = (await call(admin, 'GET', '/api/lists/frequent?field=VIS-02&limit=10')).json().options;
+    expect(after[0]).toMatchObject({ code: pick, count: 2 });
+    expect(new Set(after.map((o: { code: string }) => o.code)).size).toBe(10);
+    expect((await call(admin, 'GET', '/api/lists/frequent?field=bad')).statusCode).toBe(400);
+  });
+});

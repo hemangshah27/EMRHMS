@@ -453,7 +453,7 @@ export const observation = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     cancelledBy: uuid('cancelled_by'),
   },
-  (t) => [index('observation_visit_idx').on(t.visitId, t.section), index('observation_patient_field_idx').on(t.patientId, t.fieldCode)],
+  (t) => [index('observation_visit_idx').on(t.visitId, t.section), index('observation_patient_field_idx').on(t.patientId, t.fieldCode), index('observation_field_value_idx').on(t.fieldCode, t.valueCode)],
 );
 
 /** Clinic price list: rate per service code (BL-01 options). Seeded from the masters' Billing rates. */

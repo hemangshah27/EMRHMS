@@ -25,7 +25,7 @@ import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type O
 import { ageSex, type Patient } from './Patients';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
-const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean }>({ groups: [], ranges: {}, quick: [], canPin: false });
+const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; userId?: string }>({ groups: [], ranges: {}, quick: [], canPin: false });
 
 export type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
 type Entry = { entryId: string | null; group: number | 'main'; values: Val[] };
@@ -146,7 +146,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const done = new Set(d.data.sections.map((s) => s.section));
 
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
-  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination) };
+  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), userId: me.id };
   const panel = assist.data ? (
     <AssistPanel visitId={visit.id} patientId={visit.patientId} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
   ) : null;
@@ -289,7 +289,7 @@ function SectionEditor(props: {
 
   const opts = (field: string) => options.filter((o) => o.field === field);
   const update = (idx: number, values: Val[]) => {
-    setEntries(entries.map((e, i) => (i === idx ? { ...e, values } : e)));
+    setEntries((all) => all.map((e, i) => (i === idx ? { ...e, values } : e)));
     setDirty(true);
   };
   const mainIdx = entries.findIndex((e) => e.group === 'main');
@@ -338,8 +338,8 @@ function SectionEditor(props: {
             fieldNames={fieldNames}
             editable={editable}
             onChange={update}
-            onAdd={() => (setEntries([...entries, { entryId: null, group: n, values: [] }]), setDirty(true))}
-            onRemove={(i) => (setEntries(entries.filter((_, j) => j !== i)), setDirty(true))}
+            onAdd={(values) => (setEntries((all) => [...all, { entryId: null, group: n, values }]), setDirty(true))}
+            onRemove={(i) => (setEntries((all) => all.filter((_, j) => j !== i)), setDirty(true))}
           />
         ) : (
           <div className="field-row" key={n}>
@@ -360,6 +360,19 @@ function SectionEditor(props: {
   );
 }
 
+const SHORTCUTS = 'Tab / → next box · Shift+Tab / ← back · ↑ ↓ line above / below · ↓↓ (twice) new line · Enter pick / next · Ctrl+Del remove line';
+const FOCUSABLE = 'input:not([disabled]):not([type=checkbox]), select:not([disabled]), textarea:not([disabled])';
+
+/** Has this part of the row got a value? */
+const partFilled = (p: FieldUse, values: Val[]) => values.some((v) => (p.kind === 'grade' ? /^GR-\d+$/.test(v.field) : v.field === p.field));
+
+/**
+ * Repeating lines (complaints, diagnoses, medicines). There is always one empty line at the bottom
+ * ready to type in, so no "Add" click is needed; choosing a value moves to the next box, and the
+ * last box of a line moves to the next line. Keyboard: Tab / arrows move box by box, ↑ ↓ line by
+ * line, ↓ twice quickly jumps to the new line, Enter picks and moves on, Ctrl+Del removes a line.
+ * Above it, the "bunch": the clinic's most used options as tick boxes (each user can switch it off).
+ */
 function RepeatEditor(props: {
   group: RepeatGroup;
   rows: { e: Entry; i: number }[];
@@ -367,14 +380,116 @@ function RepeatEditor(props: {
   fieldNames: Record<string, string>;
   editable: boolean;
   onChange: (i: number, v: Val[]) => void;
-  onAdd: () => void;
+  onAdd: (values: Val[]) => void;
   onRemove: (i: number) => void;
 }) {
   const { group, rows, opts, fieldNames, editable } = props;
+  const tableRef = useRef<HTMLTableElement>(null);
+  const pending = useRef<{ row: number; col: number } | null>(null);
+  const lastKey = useRef(0);
+  const lastDown = useRef(0);
+  const lines = editable ? [...rows.map((r) => ({ values: r.e.values, i: r.i as number | null })), { values: [] as Val[], i: null }] : rows.map((r) => ({ values: r.e.values, i: r.i as number | null }));
+
+  // focus asked for by the last change, once the new line is on screen
+  useEffect(() => {
+    const want = pending.current;
+    if (!want || !tableRef.current) return;
+    pending.current = null;
+    focusCell(want.row, want.col);
+  });
+
+  /** Focus the first box of a cell (or the next cell that has one). */
+  function focusCell(row: number, col: number) {
+    const t = tableRef.current;
+    if (!t) return;
+    for (let r = row, c = col; r < lines.length + 1; r++, c = 0) {
+      for (; c < group.parts.length; c++) {
+        const el = t.querySelector<HTMLElement>(`tr[data-row="${r}"] td[data-col="${c}"]`)?.querySelector<HTMLElement>(FOCUSABLE);
+        if (el) return el.focus();
+      }
+    }
+  }
+  const boxes = () => Array.from(tableRef.current?.querySelectorAll<HTMLElement>(`tbody ${FOCUSABLE}`) ?? []);
+  const where = (el: Element) => ({ row: Number(el.closest('tr')?.getAttribute('data-row')), col: Number(el.closest('td')?.getAttribute('data-col')) });
+
+  const change = (pos: number, line: { values: Val[]; i: number | null }, col: number, values: Val[], fromKey: boolean) => {
+    const p = group.parts[col]!;
+    const filledNow = !partFilled(p, line.values) && partFilled(p, values);
+    // a picked value moves on (a select changed by typing letters waits for Tab / Enter)
+    if (filledNow && (p.kind === 'search' || (p.kind === 'one' && !fromKey))) pending.current = col + 1 < group.parts.length ? { row: pos, col: col + 1 } : { row: pos + 1, col: 0 };
+    if (line.i == null) {
+      if (values.length) props.onAdd(values);
+    } else props.onChange(line.i, values);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    lastKey.current = Date.now();
+    if (e.defaultPrevented) return;
+    const el = e.target as HTMLElement;
+    if (!el.matches(FOCUSABLE)) return;
+    const all = boxes();
+    const k = all.indexOf(el);
+    const at = where(el);
+    const isText = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+    const caretStart = isText ? (el as HTMLInputElement).selectionStart === 0 && (el as HTMLInputElement).selectionEnd === 0 : true;
+    const caretEnd = isText ? (el as HTMLInputElement).selectionStart === (el as HTMLInputElement).value.length : true;
+    const go = (to: HTMLElement | undefined) => {
+      if (!to) return;
+      e.preventDefault();
+      to.focus();
+    };
+    const sameColIn = (row: number) => {
+      const inRow = all.filter((x) => where(x).row === row);
+      return inRow.find((x) => where(x).col >= at.col) ?? inRow.at(-1);
+    };
+    switch (e.key) {
+      case 'ArrowRight':
+        if (caretEnd) go(all[k + 1]);
+        break;
+      case 'ArrowLeft':
+        if (caretStart) go(all[k - 1]);
+        break;
+      case 'ArrowDown': {
+        const now = Date.now();
+        if (now - lastDown.current < 450 && editable) {
+          lastDown.current = 0;
+          e.preventDefault();
+          focusCell(lines.length - 1, 0);
+          break;
+        }
+        lastDown.current = now;
+        const to = sameColIn(at.row + 1);
+        if (to) go(to);
+        else e.preventDefault();
+        break;
+      }
+      case 'ArrowUp':
+        go(sameColIn(at.row - 1));
+        if (el instanceof HTMLSelectElement) e.preventDefault();
+        break;
+      case 'Enter':
+        if (el instanceof HTMLTextAreaElement) break;
+        go(all[k + 1]);
+        break;
+      case 'Delete':
+        if (e.ctrlKey && editable) {
+          const line = lines[at.row];
+          if (line?.i != null) {
+            e.preventDefault();
+            pending.current = { row: at.row, col: 0 };
+            props.onRemove(line.i);
+          }
+        }
+        break;
+    }
+  };
+
   return (
     <div className="repeat">
       <div className="field-label">{group.title}</div>
-      <table className="data small">
+      {editable && group.bunch && <Bunch group={group} rows={rows} onAdd={props.onAdd} onRemove={props.onRemove} />}
+      {editable && <div className="shortcuts">{SHORTCUTS}</div>}
+      <table className="data small repeat-table" ref={tableRef} onKeyDown={onKeyDown}>
         <thead>
           <tr>
             {group.parts.map((p) => (
@@ -384,16 +499,16 @@ function RepeatEditor(props: {
           </tr>
         </thead>
         <tbody>
-          {rows.map(({ e, i }) => (
-            <tr key={i}>
-              {group.parts.map((p) => (
-                <td key={p.field}>
-                  <FieldInput use={p} values={e.values} opts={opts(p.field)} editable={editable} onChange={(v) => props.onChange(i, v)} compact />
+          {lines.map((line, pos) => (
+            <tr key={line.i ?? 'new'} data-row={pos} className={line.i == null ? 'new-line' : ''}>
+              {group.parts.map((p, col) => (
+                <td key={p.field} data-col={col}>
+                  <FieldInput use={p} values={line.values} opts={opts(p.field)} editable={editable} onChange={(v) => change(pos, line, col, v, Date.now() - lastKey.current < 400)} compact />
                 </td>
               ))}
               <td>
-                {editable && (
-                  <button className="link" onClick={() => props.onRemove(i)} title="Remove this line">
+                {editable && line.i != null && (
+                  <button className="link" tabIndex={-1} onClick={() => props.onRemove(line.i!)} title="Remove this line (Ctrl+Del)">
                     ✕
                   </button>
                 )}
@@ -402,10 +517,64 @@ function RepeatEditor(props: {
           ))}
         </tbody>
       </table>
-      {editable && (
-        <button className="small" onClick={props.onAdd}>
-          + Add
-        </button>
+    </div>
+  );
+}
+
+/** Per-user (on this PC) switch for the bunch; on by default. */
+function useBunchSwitch(field: string): [boolean, (on: boolean) => void] {
+  const { userId } = useContext(CaseLists);
+  const key = `avc.bunch-off.${userId ?? 'all'}`;
+  const read = () => {
+    try {
+      return !(JSON.parse(localStorage.getItem(key) ?? '[]') as string[]).includes(field);
+    } catch {
+      return true;
+    }
+  };
+  const [on, setOn] = useState(read);
+  const set = (v: boolean) => {
+    try {
+      const off = new Set(JSON.parse(localStorage.getItem(key) ?? '[]') as string[]);
+      if (v) off.delete(field);
+      else off.add(field);
+      localStorage.setItem(key, JSON.stringify([...off]));
+    } catch {
+      /* private mode: the switch lasts for this screen only */
+    }
+    setOn(v);
+  };
+  return [on, set];
+}
+
+/** The clinic's most used options for the first field of a repeating list, as tick boxes. */
+function Bunch({ group, rows, onAdd, onRemove }: { group: RepeatGroup; rows: { e: Entry; i: number }[]; onAdd: (values: Val[]) => void; onRemove: (i: number) => void }) {
+  const field = group.parts[0]!.field;
+  const [on, setOn] = useBunchSwitch(field);
+  const q = useQuery({ queryKey: ['frequent', field], enabled: on, staleTime: 10 * 60_000, queryFn: () => api<{ options: (Opt & { count: number })[] }>(`/api/lists/frequent?field=${field}&limit=24`) });
+  if (q.data) seedLabels(q.data.options);
+  const rowOf = (code: string) => rows.find((r) => r.e.values.some((v) => v.field === field && v.code === code));
+  return (
+    <div className="bunch">
+      <div className="row between tight" style={{ margin: 0 }}>
+        <span className="muted small">{on ? `${group.bunch} (most used first): tick to add a line` : ''}</span>
+        <label className="switch small" title="Show or hide the ready list (only for you)">
+          <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> bunch
+        </label>
+      </div>
+      {on && (
+        <div className="chips">
+          {(q.data?.options ?? []).map((o) => {
+            const r = rowOf(o.code);
+            return (
+              <label key={o.code} className={`chip ${r ? 'on' : ''}`} title={o.count ? `Used ${o.count} times` : undefined}>
+                <input type="checkbox" checked={!!r} onChange={() => (r ? onRemove(r.i) : onAdd([{ field, code: o.code }]))} />
+                {o.label}
+              </label>
+            );
+          })}
+          {q.data && !q.data.options.length && <span className="muted small">Nothing used yet: type in the line below.</span>}
+        </div>
       )}
     </div>
   );
@@ -426,7 +595,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
   const put = (vals: Val[]) => onChange([...others, ...vals]);
   const eye = mine[0]?.eye ?? null;
   const eyeSel = use.eye ? (
-    <select className="eye" disabled={!editable} value={eye ?? ''} onChange={(e) => put(mine.map((v) => ({ ...v, eye: e.target.value || null })))}>
+    <select className={`eye ${eye ? '' : 'hinted'}`} disabled={!editable} value={eye ?? ''} onChange={(e) => put(mine.map((v) => ({ ...v, eye: e.target.value || null })))}>
       <option value="">eye</option>
       {EYES.map((x) => (
         <option key={x}>{x}</option>
@@ -448,8 +617,8 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
     case 'one':
       return (
         <span className="row tight">
-          <select disabled={!editable} value={mine[0]?.code ?? ''} onChange={(e) => put(e.target.value ? [{ field: use.field, code: e.target.value, eye }] : [])}>
-            <option value="" />
+          <select disabled={!editable} className={mine[0]?.code ? '' : 'hinted'} value={mine[0]?.code ?? ''} onChange={(e) => put(e.target.value ? [{ field: use.field, code: e.target.value, eye }] : [])}>
+            <option value="">{use.hint ?? ''}</option>
             {opts.map((o) => (
               <option key={o.code} value={o.code}>
                 {o.label}
@@ -556,6 +725,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
           <input
             className="num"
             disabled={!editable}
+            placeholder="e.g. 5"
             inputMode="decimal"
             value={mine[0]?.num ?? ''}
             onChange={(e) => put(e.target.value || mine[0]?.code ? [{ field: use.field, num: e.target.value || null, code: mine[0]?.code ?? null }] : [])}
@@ -577,7 +747,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
     case 'search':
       return (
         <span className="row tight">
-          <SearchPick field={use.field} value={mine[0] ?? null} editable={editable} onPick={(v) => put(v ? [{ ...v, eye }] : [])} />
+          <SearchPick field={use.field} value={mine[0] ?? null} editable={editable} hint={use.hint} onPick={(v) => put(v ? [{ ...v, eye }] : [])} />
           {eyeSel}
         </span>
       );
@@ -585,9 +755,11 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
 }
 
 /** Type to search a long master list; Enter on no match keeps the typed words as text. */
-function SearchPick({ field, value, editable, onPick }: { field: string; value: Val | null; editable: boolean; onPick: (v: Val | null) => void }) {
+function SearchPick({ field, value, editable, hint, onPick }: { field: string; value: Val | null; editable: boolean; hint?: string; onPick: (v: Val | null) => void }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const changing = useRef(false);
   const res = useQuery({
     queryKey: ['opt-search', field, q],
     enabled: open && q.length >= 2,
@@ -599,7 +771,7 @@ function SearchPick({ field, value, editable, onPick }: { field: string; value: 
       <span className="picked">
         {value.code ? labelOf(value.code) : <em>{value.text}</em>}
         {editable && (
-          <button className="link" onClick={() => (onPick(null), setOpen(true))}>
+          <button className="link" tabIndex={-1} onClick={() => ((changing.current = true), onPick(null), setOpen(true))}>
             change
           </button>
         )}
@@ -611,15 +783,27 @@ function SearchPick({ field, value, editable, onPick }: { field: string; value: 
     <span className="search-pick">
       <input
         value={q}
-        placeholder="type to search"
-        onFocus={() => setOpen(true)}
-        onChange={(e) => (setQ(e.target.value), setOpen(true))}
+        autoFocus={changing.current}
+        placeholder={hint ?? 'type to search'}
+        onFocus={() => ((changing.current = false), setOpen(true))}
+        onBlur={() => setOpen(false)}
+        onChange={(e) => (setQ(e.target.value), setOpen(true), setHi(0))}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          const list = res.data?.options ?? [];
+          const listOpen = open && q.length >= 2 && list.length > 0;
+          if (listOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            // move in the list, not between boxes
             e.preventDefault();
-            const first = res.data?.options[0];
-            if (first) onPick({ field, code: first.code });
-            else if (q.trim()) onPick({ field, text: q.trim() });
+            setHi((h) => Math.max(0, Math.min(list.length, h + (e.key === 'ArrowDown' ? 1 : -1))));
+            return;
+          }
+          if (e.key === 'Escape') return setOpen(false);
+          if (e.key === 'Enter') {
+            if (!q.trim()) return; // empty box: Enter moves on
+            e.preventDefault();
+            const pick = list[hi];
+            if (pick) onPick({ field, code: pick.code });
+            else onPick({ field, text: q.trim() });
             setQ('');
             setOpen(false);
           }
@@ -627,13 +811,13 @@ function SearchPick({ field, value, editable, onPick }: { field: string; value: 
       />
       {open && q.length >= 2 && (
         <ul className="dropdown">
-          {res.data?.options.map((o) => (
-            <li key={o.code} onMouseDown={() => (onPick({ field, code: o.code }), setQ(''), setOpen(false))}>
+          {res.data?.options.map((o, n) => (
+            <li key={o.code} className={n === hi ? 'hi' : ''} onMouseDown={() => (onPick({ field, code: o.code }), setQ(''), setOpen(false))}>
               {o.label}
             </li>
           ))}
           {res.data && (
-            <li className="muted" onMouseDown={() => (onPick({ field, text: q.trim() }), setQ(''), setOpen(false))}>
+            <li className={`muted ${hi === res.data.options.length ? 'hi' : ''}`} onMouseDown={() => (onPick({ field, text: q.trim() }), setQ(''), setOpen(false))}>
               Use “{q.trim()}” as typed
             </li>
           )}
