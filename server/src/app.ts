@@ -1,0 +1,75 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import type { Config } from './config.js';
+import type { Db } from './db/index.js';
+import { COOKIE, resolveSession } from './auth/session.js';
+import { HttpError } from './http.js';
+import { setupRoutes } from './routes/setup.js';
+import { authRoutes } from './routes/auth.js';
+import { userRoutes } from './routes/users.js';
+import { masterRoutes } from './routes/masters.js';
+import { activityRoutes } from './routes/activity.js';
+import { backupRoutes } from './routes/backups.js';
+import { healthRoutes } from './routes/health.js';
+
+export interface AppContext {
+  db: Db;
+  config: Config;
+}
+
+export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: opts.logger ?? false,
+    trustProxy: false,
+    bodyLimit: 2 * 1024 * 1024,
+  });
+
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+
+  app.decorateRequest('user', null);
+  app.addHook('onRequest', async (req) => {
+    const token = req.cookies[COOKIE];
+    req.user = token ? await resolveSession(ctx.db, token, ctx.config.sessionHours) : null;
+  });
+
+  // Basic hardening headers; the app is served on the clinic LAN only.
+  app.addHook('onSend', async (_req, reply) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof HttpError) {
+      return reply.status(err.statusCode).send({ error: err.message, details: err.details });
+    }
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status === 429) return reply.status(429).send({ error: 'Too many tries. Please wait a minute and try again.' });
+    if (status && status < 500) return reply.status(status).send({ error: err instanceof Error ? err.message : 'Request refused' });
+    req.log.error({ err }, 'request failed');
+    return reply.status(500).send({ error: 'Something went wrong on the server' });
+  });
+
+  setupRoutes(app, ctx);
+  authRoutes(app, ctx);
+  userRoutes(app, ctx);
+  masterRoutes(app, ctx);
+  activityRoutes(app, ctx);
+  backupRoutes(app, ctx);
+  healthRoutes(app, ctx);
+
+  // In production the server also serves the built browser app.
+  if (existsSync(ctx.config.clientDistDir)) {
+    await app.register(fastifyStatic, { root: ctx.config.clientDistDir, wildcard: false });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
+      return reply.status(404).send({ error: 'Not found' });
+    });
+  }
+
+  return app;
+}

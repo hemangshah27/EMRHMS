@@ -1,0 +1,34 @@
+{
+  "name": "avc-emr",
+  "private": true,
+  "version": "0.0.1",
+  "description": "AVC EMR: EMR, hospital management and HealthHR for clinics and hospitals (offline, one server PC on the clinic LAN).",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "masters",
+    "server",
+    "client"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "npm run start -w server",
+    "dev:server": "npm run dev -w server",
+    "dev:client": "npm run dev -w client",
+    "db:migrate": "npm run db:migrate -w server",
+    "masters:check": "npm run check -w masters",
+    "masters:load": "npm run masters:load -w server",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "build": "npm run build -w client",
+    "backup:now": "npm run backup:now -w server"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

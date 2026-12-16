@@ -1,0 +1,20 @@
+import { loadConfig } from '../config.js';
+import { connect, runMigrations } from '../db/index.js';
+import { loadMastersFromSource } from '../masters/load.js';
+import { SYSTEM_ACTOR } from '../audit/log.js';
+import { mastersStatus } from '../routes/masters.js';
+
+const config = loadConfig();
+const d = connect(config.databaseUrl, { max: 2 });
+await runMigrations(d.db);
+const force = process.argv.includes('--force');
+const t0 = Date.now();
+const r = await loadMastersFromSource(d.db, config.mastersSourceDir, SYSTEM_ACTOR, { force });
+console.log(`${r.skipped ? 'Already loaded' : 'Loaded'} ${r.version} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+console.log('Changes:', JSON.stringify({ ...r.changes, examples: r.changes.examples.slice(0, 5) }));
+const s = await mastersStatus({ db: d.db, config });
+console.log('Pack counts:    ', JSON.stringify(s.counts.pack));
+console.log('Database counts:', JSON.stringify(s.counts.database));
+console.log(s.gate?.passed ? `GATE PASSED: ${s.gate.checkedCodes} codes match the module index, and the database matches the pack.` : 'GATE FAILED');
+await d.close();
+process.exit(s.gate?.passed ? 0 : 1);
