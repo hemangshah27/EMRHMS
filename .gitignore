@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+# Local runtime data: backups, keys and the built master pack never go into git
+data/
+*.avcbak
+masters/pack/

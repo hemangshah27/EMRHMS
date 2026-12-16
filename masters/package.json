@@ -1,0 +1,18 @@
+{
+  "name": "@avc/masters",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "check": "tsx src/cli.ts check",
+    "pack": "tsx src/cli.ts pack",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@avc/shared": "*",
+    "exceljs": "^4.4.0"
+  }
+}
