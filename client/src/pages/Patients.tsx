@@ -7,6 +7,8 @@ import { ApiError, api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
+import { ExpectedWait } from '../clinical/Timeline';
+import { FamilyCard, FamilyReminder, type FamilyPick } from '../clinical/Family';
 import { MobileCheck, openFollowUpMessageRegister } from '../clinical/MobileCheck';
 import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
 import { FlagsLine, ReasonPicker, reasonText } from '../clinical/Flags';
@@ -196,7 +198,7 @@ function mobilesOk(f: Form, rules: ReturnType<typeof useRules>) {
   return [f.mobile, f.altMobile].every((m) => !m.trim() || normalizeMobile(m, digits, cc).ok);
 }
 
-function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void }) {
+function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void; afterMobile?: React.ReactNode }) {
   const lists = useCoreLists();
   const rules = useRules();
   return (
@@ -241,6 +243,7 @@ function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Fo
       </label>
       <MobileBox label={t('mobile')} value={f.mobile} onChange={set('mobile')} required={rules.on('RUL-001')} />
       <MobileBox label="Other mobile" value={f.altMobile} onChange={set('altMobile')} />
+      {afterMobile && <div className="span2">{afterMobile}</div>}
       <label className="span2">
         {t('city')}
         <input value={f.city} onChange={set('city')} />
@@ -322,6 +325,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
   const [side, flipSide] = useFormSide();
   useKeyAction('new-patient', () => document.querySelector<HTMLInputElement>('.reg-form input')?.focus());
   const [dups, setDups] = useState<{ id: string; patientNo: string; name: string; mobile: string | null; dob: string | null }[] | null>(null);
+  const [familyPick, setFamilyPick] = useState<FamilyPick | null>(null);
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
   const save = async (allowDuplicate = false) => {
@@ -332,6 +336,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
           patient: toInput(f),
           consent,
           allowDuplicate,
+          family: familyPick ? { withPatientId: familyPick.withPatientId, relation: familyPick.relation } : null,
           startVisit: queue && !appointmentId ? { reasons, doctorId: doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : null) } : null,
         },
       });
@@ -369,7 +374,22 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
         </button>
       </div>
       <div className="shortcuts">Point at a drop-down or date and turn the mouse wheel to choose · Enter / Tab next box · Shift+Tab back · arrows change a drop-down · Enter on Register saves</div>
-      <PatientFields f={f} set={set} compact setOcc={(codes) => setF({ ...f, occupation: codes })} />
+      <PatientFields
+        f={f}
+        set={set}
+        compact
+        setOcc={(codes) => setF({ ...f, occupation: codes })}
+        afterMobile={
+          <FamilyReminder
+            mobile={f.mobile}
+            picked={familyPick}
+            onPick={(p, copy) => {
+              setFamilyPick(p);
+              if (p && copy) setF((x) => ({ ...x, address: x.address || copy.address || '', city: x.city || copy.city || '', altMobile: x.altMobile || copy.altMobile || '' }));
+            }}
+          />
+        }
+      />
       <label className="check">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}
         {!consentNeeded && <span className="muted small"> (not needed: rule RUL-005 is off)</span>}
@@ -388,6 +408,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
                 </option>
               ))}
             </select>
+            <ExpectedWait />
           </>
         )}
       </div>
@@ -584,6 +605,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
           </div>
         )}
       </div>
+      <FamilyCard patientId={p.id} canEdit={canEdit(me, SECTION.registration)} />
       <div className="grid">
         <div className="card">
           <h3>Visits</h3>

@@ -23,6 +23,7 @@ export type CoreLists = {
   appointmentLengths: FormOpt[];
   visitCancelReasons: FormOpt[];
   billCancelReasons: FormOpt[];
+  familyRelations: FormOpt[];
   doctors: { id: string; name: string }[];
 };
 
@@ -95,4 +96,15 @@ export function useRules() {
       return typeof v === 'number' ? v : fallback;
     },
   };
+}
+
+export type Area = { code: string; key: string; name: string; module: string };
+
+/** Patient areas (CORE "Patient areas", ARE codes) of the modules switched on, with the waiting limits (RUL-011/012). */
+export function useAreas() {
+  return useQuery({
+    queryKey: ['areas'],
+    staleTime: 60_000,
+    queryFn: () => api<{ areas: Area[]; waitAmber: number; waitRed: number; expectedWait: boolean }>('/api/areas'),
+  });
 }

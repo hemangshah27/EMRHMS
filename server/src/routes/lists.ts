@@ -265,6 +265,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       appointmentLengths: await formList(ctx.db, 'APM'),
       visitCancelReasons: await formList(ctx.db, 'VCX'),
       billCancelReasons: await formList(ctx.db, 'BCX'),
+      familyRelations: await formList(ctx.db, 'FRL'),
       doctors,
     };
   });

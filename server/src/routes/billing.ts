@@ -1,3 +1,4 @@
+import { AREA, touchArea } from '../core/timeline.js';
 import { ruleValues } from './rules.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -138,6 +139,8 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
           .set({ billId: b!.id })
           .where(and(eq(visitCharge.visitId, body.visitId), isNull(visitCharge.billId), inArray(visitCharge.serviceCode, codes)));
       }
+      // patient timeline: saving the bill ends the time at billing (started when the bill screen opened)
+      if (body.visitId) await touchArea(tx, { organisationId: me.organisationId, visitId: body.visitId, area: AREA.billing, userId: me.id });
       const detail = await billDetail(tx, b!.id, me.organisationId);
       await logActivity(tx, actorOf(req), { action: 'bill.create', entity: 'bill', entityId: b!.id, section: SECTION.billing, after: { bill: detail.bill, items: detail.items, payments: detail.payments } });
       return detail;

@@ -23,6 +23,7 @@ import { nextNumber, todayLocal } from '../core/numbering.js';
 import { soleDoctorId } from './lists.js';
 import { icd10 } from '../clinical/masters.js';
 import { assistForVisit } from '../clinical/assist.js';
+import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
 
 const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
 
@@ -103,7 +104,8 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
       .leftJoin(appUser, eq(appUser.id, visit.doctorId))
       .where(and(eq(visit.branchId, me.branchId), eq(visit.visitDate, date)))
       .orderBy(asc(visit.queueNo));
-    return { date, visits: rows };
+    const t = await queueTimeline(ctx.db, rows.map((r) => r.visit.id));
+    return { date, visits: rows.map((r) => ({ ...r, timeline: t.get(r.visit.id) ?? { area: null, areaSince: null, waitingSince: null, done: [] } })) };
   });
 
   app.post('/api/visits', { preHandler: requireAny([SECTION.queue, SECTION.registration], 'edit') }, async (req) => {
@@ -134,6 +136,11 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
         })
         .where(eq(visit.id, before.id))
         .returning();
+      // patient timeline: Call in starts the time with the doctor; Complete or Cancel ends whatever is open
+      if (body.status === VISIT_STATUS.engaged && before.status !== VISIT_STATUS.engaged)
+        await moveToArea(tx, { organisationId: before.organisationId, visitId: before.id, area: AREA.doctor, userId: req.user!.id, at: now });
+      if (body.status === VISIT_STATUS.completed || body.status === VISIT_STATUS.cancelled || body.status === VISIT_STATUS.waiting)
+        await moveToArea(tx, { organisationId: before.organisationId, visitId: before.id, area: null, userId: req.user!.id, at: now });
       if (before.appointmentId) {
         const aps = { [VISIT_STATUS.engaged]: 'APS-03', [VISIT_STATUS.completed]: 'APS-04', [VISIT_STATUS.cancelled]: 'APS-05' }[body.status];
         if (aps) await tx.update(appointment).set({ status: aps }).where(eq(appointment.id, before.appointmentId));
@@ -257,6 +264,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const { reason } = parse(CancelRequest, req.body);
     const v = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
     const [after] = await ctx.db.update(visit).set({ status: VISIT_STATUS.cancelled, cancelReason: reason }).where(eq(visit.id, v.id)).returning();
+    await moveToArea(ctx.db, { organisationId: v.organisationId, visitId: v.id, area: null, userId: req.user!.id });
     await logActivity(ctx.db, actorOf(req), { action: 'visit.cancel', entity: 'visit', entityId: v.id, section: SECTION.queue, before: { status: v.status }, after: { status: after!.status, reason } });
     return { visit: after };
   });

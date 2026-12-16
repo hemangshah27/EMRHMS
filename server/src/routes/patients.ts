@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
-import { CancelRequest, PatientInput, RegisterPatientRequest, SECTION, dobFromAge, normalizeMobile, type PatientInput as PatientInputT } from '@avc/shared';
+import { CancelRequest, FamilyLinkRequest, PatientInput, RegisterPatientRequest, SECTION, dobFromAge, normalizeMobile, type PatientInput as PatientInputT } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { bill, patient, visit } from '../db/schema.js';
@@ -10,6 +10,7 @@ import { formatPatientNo, nextNumber, yy } from '../core/numbering.js';
 import { orgCode } from '../core/org.js';
 import { createVisit } from './visits.js';
 import { ruleValues } from './rules.js';
+import { attachToFamily, familyOf, leaveFamily, onSameMobile } from '../core/family.js';
 
 /**
  * Screen rules for patient details (Settings > Rules): mobile needed (RUL-001), digits without the country
@@ -128,9 +129,14 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
         })
         .returning();
       await logActivity(tx, actorOf(req), { action: 'patient.create', entity: 'patient', entityId: p!.id, section: SECTION.registration, after: p });
+      if (body.family) {
+        await attachToFamily(tx, { organisationId: me.organisationId, patientId: p!.id, withPatientId: body.family.withPatientId, relation: body.family.relation, userId: me.id });
+        await logActivity(tx, actorOf(req), { action: 'patient.family', entity: 'patient', entityId: p!.id, section: SECTION.registration, after: body.family });
+      }
       let v = null;
       if (body.startVisit) v = await createVisit(tx, req, { patientId: p!.id, ...body.startVisit });
-      return { patient: p, visit: v };
+      const [saved] = await tx.select().from(patient).where(eq(patient.id, p!.id));
+      return { patient: saved, visit: v };
     });
   });
 
@@ -148,6 +154,39 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
       const [after] = await tx.update(patient).set({ ...values, ...occ, updatedAt: new Date() }).where(eq(patient.id, before.id)).returning();
       await logActivity(tx, actorOf(req), { action: 'patient.update', entity: 'patient', entityId: before.id, section: SECTION.registration, before, after });
       return { patient: after };
+    });
+  });
+
+  /** Family linking: patients already on this mobile number (a shared family number is not a duplicate). */
+  app.get<{ Querystring: { mobile?: string; except?: string } }>('/api/patients/same-mobile', { preHandler: requireAccess(SECTION.registration, 'view') }, async (req) => {
+    const rules = await ruleValues(ctx.db);
+    const n = normalizeMobile(req.query.mobile ?? '', rules.num('RUL-002', 10), rules.num('RUL-003', 91));
+    if (!n.ok || !n.local) return { patients: [] };
+    return { patients: await onSameMobile(ctx.db, req.user!.organisationId, n.local, req.query.except) };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/patients/:id/family', { preHandler: requireAccess(SECTION.registration, 'view') }, async (req) => ({
+    family: await familyOf(ctx.db, req.user!.organisationId, req.params.id),
+  }));
+
+  app.post<{ Params: { id: string } }>('/api/patients/:id/family', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req) => {
+    const body = parse(FamilyLinkRequest, req.body);
+    const me = req.user!;
+    return ctx.db.transaction(async (tx) => {
+      const [p] = await tx.select({ id: patient.id, familyId: patient.familyId }).from(patient).where(and(eq(patient.id, req.params.id), eq(patient.organisationId, me.organisationId)));
+      if (!p) throw new HttpError(404, 'Patient not found');
+      await attachToFamily(tx, { organisationId: me.organisationId, patientId: p.id, withPatientId: body.withPatientId, relation: body.relation, userId: me.id });
+      await logActivity(tx, actorOf(req), { action: 'patient.family', entity: 'patient', entityId: p.id, section: SECTION.registration, before: { familyId: p.familyId }, after: body });
+      return { family: await familyOf(tx, me.organisationId, p.id) };
+    });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/patients/:id/family', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req) => {
+    const me = req.user!;
+    return ctx.db.transaction(async (tx) => {
+      await leaveFamily(tx, me.organisationId, req.params.id);
+      await logActivity(tx, actorOf(req), { action: 'patient.family.leave', entity: 'patient', entityId: req.params.id, section: SECTION.registration });
+      return { family: null };
     });
   });
 

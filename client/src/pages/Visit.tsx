@@ -28,6 +28,7 @@ import { t } from '../i18n';
 import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type Opt } from '../lists';
 import { ageSex, type Patient } from './Patients';
 import { AddSelect } from '../clinical/AddSelect';
+import { VisitArea } from '../clinical/Timeline';
 import { useKeyAction, useSelectPatient } from '../keys';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
@@ -185,6 +186,9 @@ export function VisitPage({ me }: { me: SessionUser }) {
             </h2>
             <span className="code">{patient.patientNo}</span> · visit {visit.visitDate} #{visit.queueNo} · {visit.reasons ? reasonText(visit.reasons.split(','), core.data?.visitReasons) : labelOf(visit.reason)} · {labelOf(visit.status)}
             {d.data.doctorName && <> · {/^dr\b/i.test(d.data.doctorName) ? "" : "Dr "}{d.data.doctorName}</>}
+            {visit.status !== VISIT_STATUS.cancelled && visit.visitDate === new Date().toLocaleDateString('en-CA') && (
+              <> · Now at <VisitArea visitId={visit.id} canEdit={mayMove} /></>
+            )}
           </div>
           <div className="row wrap">
             {mayMove && visit.status === VISIT_STATUS.waiting && <button onClick={() => status(VISIT_STATUS.engaged)}>{t('call')}</button>}

@@ -26,6 +26,7 @@ import { flagRoutes } from './routes/flags.js';
 import { printRoutes } from './routes/prints.js';
 import { keyRoutes } from './routes/keys.js';
 import { ruleRoutes } from './routes/rules.js';
+import { timelineRoutes } from './routes/timeline.js';
 
 export interface AppContext {
   db: Db;
@@ -81,6 +82,7 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   settingsRoutes(app, ctx);
   keyRoutes(app, ctx);
   ruleRoutes(app, ctx);
+  timelineRoutes(app, ctx);
   clinicalRoutes(app, ctx);
   registryRoutes(app, ctx);
   flagRoutes(app, ctx);

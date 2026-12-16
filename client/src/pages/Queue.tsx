@@ -10,12 +10,15 @@ import { labelOf, seedLabels, useCoreLists } from '../lists';
 import { ageSex } from './Patients';
 import { CancelBox } from '../clinical/CancelBox';
 import { MobileCheck } from '../clinical/MobileCheck';
+import { AreaSelect, ExpectedWait, WaitBadge, type Timeline } from '../clinical/Timeline';
 
 type Row = {
   visit: { id: string; queueNo: number; status: string; reason: string | null; reasons?: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
   patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null; mobileVerifiedNumber?: string | null };
   doctorName: string | null;
+  timeline?: Timeline;
 };
+const NO_TIMELINE: Timeline = { area: null, areaSince: null, waitingSince: null, done: [] };
 
 const STATUS_CLASS: Record<string, string> = {
   [VISIT_STATUS.waiting]: 'st-wait',
@@ -55,6 +58,9 @@ export function QueuePage({ me }: { me: SessionUser }) {
   const rows = (q.data?.visits ?? []).filter((r) => !mine || r.visit.doctorId === me.id || !r.visit.doctorId);
   const count = (s: string) => q.data?.visits.filter((r) => r.visit.status === s).length ?? 0;
   const mayCall = canEdit(me, SECTION.examination) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.queue);
+  const mayMoveArea = [SECTION.queue, SECTION.registration, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.billing].some((x) => canEdit(me, x));
+  // the live timeline shows for patients still in the clinic (a completed visit may still be at billing or the shop)
+  const open = (r: Row) => r.visit.status === VISIT_STATUS.waiting || r.visit.status === VISIT_STATUS.engaged || (r.visit.status === VISIT_STATUS.completed && !!r.timeline?.area);
   const mayOpen = canView(me, SECTION.examination) || canView(me, SECTION.diagnosisRx);
   /** Enter on a row opens the case paper (or the patient page); ↑ ↓ move between rows. */
   const rowKeys = (e: React.KeyboardEvent<HTMLTableRowElement>, r: Row) => {
@@ -83,6 +89,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
           <span className="pill st-done">
             {t('done')} {count(VISIT_STATUS.completed)}
           </span>
+          <ExpectedWait />
           <label className="check">
             <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Mine only
           </label>
@@ -100,6 +107,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
             <th>{t('doctor')}</th>
             <th>Status</th>
             <th>Arrived</th>
+            <th>Now at</th>
             <th />
           </tr>
         </thead>
@@ -135,6 +143,18 @@ export function QueuePage({ me }: { me: SessionUser }) {
                 )}
               </td>
               <td data-label="Arrived">{new Date(r.visit.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
+              <td data-label="Now at">
+                {open(r) ? (
+                  <>
+                    <AreaSelect visitId={r.visit.id} area={(r.timeline ?? NO_TIMELINE).area} canEdit={mayMoveArea} />
+                    <div>
+                      <WaitBadge arrived={r.visit.createdAt} timeline={r.timeline ?? NO_TIMELINE} active={!date || date === q.data?.date} />
+                    </div>
+                  </>
+                ) : (
+                  <span className="muted">{(r.timeline ?? NO_TIMELINE).done.length ? `${(r.timeline ?? NO_TIMELINE).done.length} areas` : ''}</span>
+                )}
+              </td>
               <td className="actions">
                 {mayCall && r.visit.status === VISIT_STATUS.waiting && <button onClick={() => status(r.visit.id, VISIT_STATUS.engaged)}>{t('call')}</button>}
                 {(canView(me, SECTION.examination) || canView(me, SECTION.diagnosisRx)) && <button onClick={() => nav(`/visits/${r.visit.id}`)}>{t('caseP')}</button>}
@@ -152,7 +172,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
             </tr>
             {cancelId === r.visit.id && (
               <tr className="cancel-row">
-                <td colSpan={7}>
+                <td colSpan={8}>
                   <CancelBox
                     title={`Why is ${r.patient.name}'s visit cancelled?`}
                     reasons={lists.data?.visitCancelReasons ?? []}

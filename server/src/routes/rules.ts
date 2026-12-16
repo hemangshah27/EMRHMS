@@ -17,7 +17,7 @@ import { getSetting, putSetting } from './settings.js';
 export type Rule = { code: string; screen: string; section: string; field: string; rule: string; kind: 'switch' | 'number'; defaultValue: boolean | number; value: boolean | number };
 
 /** Limits for number rules, so a typo cannot stop registration. */
-const NUMBER_LIMITS: Record<string, [number, number]> = { 'RUL-002': [6, 15], 'RUL-003': [1, 999] };
+const NUMBER_LIMITS: Record<string, [number, number]> = { 'RUL-002': [6, 15], 'RUL-003': [1, 999], 'RUL-011': [1, 600], 'RUL-012': [1, 600] };
 
 export async function loadRules(db: DbOrTx): Promise<Rule[]> {
   const rows = await db

@@ -2,6 +2,7 @@ import { openFollowUpMessage, say, useKeyAction, useSelectPatient } from '../key
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useStartArea } from '../clinical/Timeline';
 import { BILL_STATUS, DISCOUNT, SECTION, paiseToRupees, type SessionUser } from '@avc/shared';
 import { api, errorText, fmtDate } from '../api';
 import { canEdit } from '../App';
@@ -120,6 +121,7 @@ export function NewBillPage() {
   const [err, setErr] = useState('');
   // procedures the optometrist or doctor marked on this visit come onto the bill by themselves
   const charges = useVisitCharges(visitId);
+  useStartArea(visitId, 'ARE-07');
   const pending = charges.data?.charges.filter((c) => !c.billed) ?? [];
   const [prefilled, setPrefilled] = useState(false);
   useEffect(() => {

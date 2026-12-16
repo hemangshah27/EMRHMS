@@ -503,3 +503,101 @@ input.bad { border-color: var(--bad); background: #fff5f5; }
 .mob-check { display: inline-flex; gap: 0.2rem; align-items: center; flex-wrap: wrap; }
 .mob-check .link.small { padding-left: 0.3rem; font-size: 0.78rem; }
 label.check.inline-check { display: inline-flex; margin: 0 0 0 0.6rem; }
+
+/* patient timeline (Dec 2026) */
+.wait-badge {
+  display: inline-block;
+  font-size: 12px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: #eef2f7;
+  color: #334;
+  white-space: nowrap;
+}
+.wait-badge.in-area {
+  background: #e0ecff;
+  color: #1d4ed8;
+}
+.wait-badge.amber {
+  background: #fde68a;
+  color: #7c4a03;
+}
+.wait-badge.red {
+  background: #fecaca;
+  color: #991b1b;
+  font-weight: 600;
+}
+.area-select select {
+  padding: 2px 4px;
+  font-size: 13px;
+}
+.expected-wait {
+  font-size: 13px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+.timeline-report .tabs-row {
+  margin: 10px 0;
+  gap: 6px;
+}
+.timeline-report tr.bottleneck td {
+  background: #fff7ed;
+}
+.timeline-report .bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 140px;
+  padding: 6px 0;
+  border-bottom: 1px solid #ddd;
+}
+.timeline-report .bar-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  min-width: 18px;
+}
+.timeline-report .bar {
+  width: 70%;
+  background: #2563eb;
+  border-radius: 3px 3px 0 0;
+  min-height: 1px;
+}
+.timeline-report table.heat td {
+  text-align: center;
+  min-width: 22px;
+}
+
+/* family linking (Dec 2026) */
+.family-reminder {
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+.family-reminder .family-line {
+  border-top: 1px dashed #f3d48b;
+  padding-top: 6px;
+  margin-top: 6px;
+}
+.relation-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.relation-chips .chip {
+  font-size: 12px;
+  padding: 2px 8px;
+}
+.family-card tr.selected td {
+  background: #f1f5ff;
+}
+.ok {
+  color: #166534;
+}
