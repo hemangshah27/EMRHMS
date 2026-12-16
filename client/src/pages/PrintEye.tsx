@@ -1,6 +1,6 @@
 import { useAssist, useWorkupLists } from '../clinical/hooks';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { AS_ROWS, BIO_CODES, DRAW_TOOLS, EYE_SECTIONS, FINAL_RX, PS_ROWS, TYPED_CHARTS, VISION_ROWS, fmtD, kBand, rxLine, sphericalEquivalent } from '@avc/shared';
+import { AS_ROWS, BIO_CODES, DRAW_TOOLS, EYE_SECTIONS, FINAL_RX, PS_ROWS, TYPED_CHARTS, VISION_ROWS, fmtD, kBand, printHeading, rxLine, sphericalEquivalent } from '@avc/shared';
 import { fmtDate } from '../api';
 import { labelOf } from '../lists';
 import { BOTH, first, groupEntries, numOf, useEyeLists, vals, type Entry, type Eye } from '../eye/common';
@@ -10,6 +10,7 @@ import { marksOf } from '../eye/Segment';
 import { kOf } from '../eye/Tests';
 import { AutoPrint, Footer, Letterhead, PageSize, PatientLine, SectionPrint, useVisitPrint } from './Print';
 import type { Obs, SectionRow } from './Visit';
+import { LangSwitch } from '../clinical/Prints';
 
 /**
  * Eye prints: the eye exam block of the A4 case paper, the eye prescription (A4 or A5) and the
@@ -295,10 +296,10 @@ function BioPrint({ obs }: { obs: Obs[] }) {
 }
 
 /** The eye exam in the A4 case paper: every eye section that has values, with who did it. */
-export function EyeExamPrint({ observations, sections }: { observations: Obs[]; sections: SectionRow[] }) {
+export function EyeExamPrint({ observations, sections, only }: { observations: Obs[]; sections: SectionRow[]; only?: Set<string> }) {
   const lists = useEyeLists();
   if (!lists.data) return null;
-  const has = (k: string) => observations.some((o) => o.section === k);
+  const has = (k: string) => (!only || only.has(k)) && observations.some((o) => o.section === k);
   const block = (k: string, body: React.ReactNode) =>
     has(k) ? (
       <section className="psec" key={k}>
@@ -354,7 +355,7 @@ export function PrintEyeRxPage() {
   const { id } = useParams();
   const [sp] = useSearchParams();
   const size = sp.get('size') === 'A5' ? 'A5' : 'A4';
-  const { lists, lh, d, label, fieldNames, ready: r1 } = useVisitPrint(id);
+  const { lists, lh, d, label, fieldNames, words, lang, setLang, ready: r1 } = useVisitPrint(id);
   const eye = useEyeLists();
   const ready = r1 && Boolean(eye.data);
   if (!ready) return <div className="muted">…</div>;
@@ -364,16 +365,16 @@ export function PrintEyeRxPage() {
   const layout = (k: string) => lists.data!.layout.find((s) => s.key === k)!;
   const cp = (k: string) => {
     const obs = observations.filter((o) => o.section === k);
-    return obs.length ? <SectionPrint key={k} layout={layout(k)} obs={obs} fieldNames={fieldNames} label={label} /> : null;
+    return obs.length ? <SectionPrint key={k} layout={layout(k)} obs={obs} fieldNames={fieldNames} label={label} lang={lang} words={words} /> : null;
   };
   return (
     <div className={`paper ${size}`}>
       <PageSize size={size} />
-      <AutoPrint ready={ready} />
+      <AutoPrint ready={ready} log={{ visitId: visit.id, what: 'rx', lang }} tools={<LangSwitch value={lang} onChange={setLang} />} />
       <Letterhead lh={lh.data?.letterhead} showDoctor />
       <h3 className="ptitle">Eye prescription</h3>
-      <PatientLine p={patient} extra={`Date ${visit.visitDate}`} />
-      {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
+      <PatientLine p={patient} extra={`${printHeading('Date', lang, words)} ${visit.visitDate}`} />
+      {patient.allergies && <div className="pline error">{printHeading('Allergies', lang, words)}: {patient.allergies}</div>}
       <section className="psec">
         <VisionPrint obs={observations} />
         <IopPrint obs={observations} last />
@@ -391,7 +392,7 @@ export function PrintEyeRxPage() {
       {cp('INV')}
       {cp('ADV')}
       {cp('SX')}
-      <Footer lh={lh.data?.letterhead} sign />
+      <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );
 }
@@ -417,7 +418,7 @@ export function PrintGlassesPage() {
   return (
     <div className="paper A5">
       <PageSize size="A5" />
-      <AutoPrint ready={ready} />
+      <AutoPrint ready={ready} log={{ visitId: visit.id, what: 'glasses', lang: 'en' }} />
       <Letterhead lh={lh.data?.letterhead} showDoctor />
       <h3 className="ptitle">Spectacle prescription</h3>
       <PatientLine p={patient} extra={`Date ${visit.visitDate}`} />

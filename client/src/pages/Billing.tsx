@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BILL_STATUS, DISCOUNT, SECTION, paiseToRupees, type SessionUser } from '@avc/shared';
@@ -7,6 +7,7 @@ import { canEdit } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists } from '../lists';
 import type { Patient } from './Patients';
+import { useVisitCharges } from '../clinical/Charges';
 
 type Service = { code: string; label: string; module: string; rate: number | null; active: boolean };
 export type BillDetail = {
@@ -108,6 +109,23 @@ export function NewBillPage() {
   const [amount, setAmount] = useState<string | null>(null);
   const [ref, setRef] = useState('');
   const [err, setErr] = useState('');
+  // procedures the optometrist or doctor marked on this visit come onto the bill by themselves
+  const charges = useVisitCharges(visitId);
+  const pending = charges.data?.charges.filter((c) => !c.billed) ?? [];
+  const [prefilled, setPrefilled] = useState(false);
+  useEffect(() => {
+    if (prefilled || !charges.data || !services.data) return;
+    setPrefilled(true);
+    if (!pending.length) return;
+    setLines((now) => [
+      ...now,
+      ...pending.map((c) => {
+        const svc = services.data!.services.find((x) => x.code === c.code);
+        const rate = c.rate ?? svc?.rate ?? null;
+        return { code: c.code, label: c.label, qty: c.qty, rate: rate != null ? String(rate) : '' };
+      }),
+    ]);
+  }, [charges.data, services.data, prefilled]);
 
   const subtotal = lines.reduce((n, l) => n + l.qty * Math.round(Number(l.rate || 0) * 100), 0);
   const dv = Number(discValue || 0);
@@ -144,6 +162,11 @@ export function NewBillPage() {
       <h2>
         {t('newBill')}: {p.data?.patient.name} <span className="code">{p.data?.patient.patientNo}</span>
       </h2>
+      {pending.length > 0 && (
+        <p className="banner small">
+          Added from the visit: {pending.map((c) => `${c.label}${c.qty > 1 ? ` × ${c.qty}` : ''} (marked by ${c.by})`).join(', ')}.
+        </p>
+      )}
       <div className="row">
         <select value={pick} onChange={(e) => add(e.target.value)}>
           <option value="">+ Add a service…</option>

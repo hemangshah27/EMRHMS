@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { BILL_STATUS, CancelRequest, CreateBillRequest, DISCOUNT, PaymentRequest, SECTION } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
-import { appUser, bill, billItem, masterOption, patient, payment, visit } from '../db/schema.js';
+import { appUser, bill, billItem, masterOption, patient, payment, visit, visitCharge } from '../db/schema.js';
 import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, parse, requireAccess } from '../http.js';
 import { formatBillNo, formatReceiptNo, nextNumber, todayLocal, yy } from '../core/numbering.js';
@@ -127,6 +127,14 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
         })),
       );
       if (body.payment) await addPayment(tx, b!, body.payment, me.id);
+      // procedures marked on the visit by the optometrist or doctor are now billed
+      if (body.visitId) {
+        const codes = body.items.map((i) => i.code);
+        await tx
+          .update(visitCharge)
+          .set({ billId: b!.id })
+          .where(and(eq(visitCharge.visitId, body.visitId), isNull(visitCharge.billId), inArray(visitCharge.serviceCode, codes)));
+      }
       const detail = await billDetail(tx, b!.id, me.organisationId);
       await logActivity(tx, actorOf(req), { action: 'bill.create', entity: 'bill', entityId: b!.id, section: SECTION.billing, after: { bill: detail.bill, items: detail.items, payments: detail.payments } });
       return detail;
@@ -153,6 +161,8 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
     const { bill: b } = await billDetail(ctx.db, req.params.id, me.organisationId);
     if (b.status === BILL_STATUS.cancelled) throw new HttpError(409, 'Already cancelled');
     await ctx.db.update(bill).set({ status: BILL_STATUS.cancelled, cancelledAt: new Date(), cancelledBy: me.id, cancelReason: reason }).where(eq(bill.id, b.id));
+    // procedures from the visit wait for a new bill again
+    await ctx.db.update(visitCharge).set({ billId: null }).where(eq(visitCharge.billId, b.id));
     await logActivity(ctx.db, actorOf(req), {
       action: 'bill.cancel',
       entity: 'bill',

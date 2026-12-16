@@ -392,3 +392,14 @@ select.order-mode { font-size: 0.72rem; padding: 0.05rem 0.3rem; height: auto; w
 .chip.drop-here { box-shadow: -3px 0 0 #e8590c; }
 .chip .grip { color: #b0b8c2; font-size: 0.7rem; letter-spacing: -2px; margin-right: 0.1rem; }
 .stack { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+
+/* section print marks (user request 16 Dec 2026) */
+.print-mark { font-size: 0.75rem; padding: 0.1rem 0.45rem; border-radius: 999px; }
+.print-mark.printed { background: #e6f6ea; color: #23743a; border: 1px solid #a9dcb6; }
+.print-mark.stale { background: #fff4e0; color: #8a5300; border: 1px solid #f2c98a; }
+.card.printed { border-left: 4px solid #2f9e44; }
+.card.printed-stale { border-left: 4px solid #f08c00; }
+.print-pick { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; align-items: center; padding: 0.4rem 0; }
+.print-pick label { display: inline-flex; flex-direction: row; gap: 0.25rem; align-items: center; font-size: 0.85rem; }
+.charges .chips { gap: 0.3rem; }
+.charge-qty { width: 3.2rem; padding: 0.1rem 0.3rem; }

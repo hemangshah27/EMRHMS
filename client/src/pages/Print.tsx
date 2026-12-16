@@ -1,13 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { isRepeat, paiseToRupees, type FieldUse, type LetterheadSettings, type SectionLayout } from '@avc/shared';
+import { EYE_SECTIONS, isRepeat, paiseToRupees, printHeading, printWord, type FieldUse, type LetterheadSettings, type PrintLang, type PrintWordOverrides, type SectionLayout } from '@avc/shared';
 import { api, fmtDate } from '../api';
 import { seedLabels, useCasePaperLists, useCoreLists, useLabels } from '../lists';
 import type { BillDetail } from './Billing';
 import { ageSex, type Patient } from './Patients';
 import type { Obs, VisitDetail } from './Visit';
 import { EyeExamPrint } from './PrintEye';
+import { LangSwitch, logPrint, usePrintWords } from '../clinical/Prints';
+import { useQueryClient } from '@tanstack/react-query';
 
 /**
  * Print pages: A4 case paper, A4/A5 prescription, A4/A5 bill with receipts. They open in a new
@@ -22,23 +24,44 @@ export function PageSize({ size }: { size: 'A4' | 'A5' }) {
   return <style>{`@page { size: ${size}; margin: ${size === 'A5' ? '8mm' : '12mm'}; } body { background: #fff; }`}</style>;
 }
 
-export function AutoPrint({ ready }: { ready: boolean }) {
+export function AutoPrint({ ready, log, auto = true, tools }: { ready: boolean; log?: { visitId: string; what: string; lang: string }; auto?: boolean; tools?: ReactNode }) {
   // ?embed=1 shows the page inside the side-by-side history view without printing
   const embed = new URLSearchParams(window.location.search).has('embed');
   useEffect(() => {
-    if (!ready || embed) return;
+    if (!ready || embed || !auto) return;
     const t = setTimeout(() => window.print(), 400);
     return () => clearTimeout(t);
-  }, [ready, embed]);
+  }, [ready, embed, auto]);
+  // each print is recorded, so the visit screen can mark it as printed
+  useEffect(() => {
+    if (!log || embed) return;
+    const after = () => logPrint(log.visitId, log.what, log.lang);
+    window.addEventListener('afterprint', after);
+    return () => window.removeEventListener('afterprint', after);
+  }, [log?.visitId, log?.what, log?.lang, embed]);
   if (embed) return <style>{'body { zoom: 0.75; } .print-tools { display: none; }'}</style>;
   return (
     <div className="print-tools">
+      {tools}
       <button className="primary" onClick={() => window.print()}>
         Print
       </button>
       <button onClick={() => window.close()}>Close</button>
     </div>
   );
+}
+
+/** Print language: ?lang=, else the patient's own print language. Changeable on the page. */
+export function usePrintLang(patientLang: string | undefined): [PrintLang, (l: PrintLang) => void] {
+  const [sp, setSp] = useSearchParams();
+  const q = sp.get('lang');
+  const lang = (q === 'hi' || q === 'gu' || q === 'en' ? q : patientLang === 'hi' || patientLang === 'gu' ? patientLang : 'en') as PrintLang;
+  return [lang, (l) => (sp.set('lang', l), setSp(sp, { replace: true }))];
+}
+
+/** Option words in the print language (clinic corrections first). */
+export function langLabel(label: (c: string | null) => string, lang: PrintLang, words?: PrintWordOverrides) {
+  return (c: string | null) => (c ? printWord(c, label(c), lang, words, c.split('-').slice(0, 2).join('-')) : '');
 }
 
 export function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDoctor?: boolean }) {
@@ -77,12 +100,12 @@ export function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
   );
 }
 
-export function Footer({ lh, sign }: { lh?: LetterheadSettings; sign?: boolean }) {
+export function Footer({ lh, sign, signWord = 'Signature' }: { lh?: LetterheadSettings; sign?: boolean; signWord?: string }) {
   return (
     <footer className="pfoot">
       {sign && (
         <div className="sign">
-          <div>Signature</div>
+          <div>{signWord}</div>
           {lh?.doctorName && <div>Dr {lh.doctorName}</div>}
         </div>
       )}
@@ -110,13 +133,15 @@ function valueText(use: FieldUse, rows: Obs[], label: (c: string | null) => stri
   }
 }
 
-export function SectionPrint({ layout, obs, fieldNames, label }: { layout: SectionLayout; obs: Obs[]; fieldNames: Record<string, string>; label: (c: string | null) => string }) {
+export function SectionPrint({ layout, obs, fieldNames, label, lang = 'en', words }: { layout: SectionLayout; obs: Obs[]; fieldNames: Record<string, string>; label: (c: string | null) => string; lang?: PrintLang; words?: PrintWordOverrides }) {
+  const h = (t: string) => printHeading(t, lang, words);
+  const L = langLabel(label, lang, words);
   const byEntry = new Map<string, Obs[]>();
   for (const o of obs) byEntry.set(o.entryId, [...(byEntry.get(o.entryId) ?? []), o]);
   const entries = [...byEntry.values()].sort((a, b) => a[0]!.position - b[0]!.position);
   return (
     <section className="psec">
-      <h4>{layout.title}</h4>
+      <h4>{h(layout.title)}</h4>
       {layout.items.map((item, n) => {
         if (isRepeat(item)) {
           const fields = new Set(item.parts.map((p) => p.field));
@@ -128,7 +153,7 @@ export function SectionPrint({ layout, obs, fieldNames, label }: { layout: Secti
                 <tr>
                   <th>#</th>
                   {item.parts.map((p) => (
-                    <th key={p.field}>{p.label ?? fieldNames[p.field] ?? p.field}</th>
+                    <th key={p.field}>{h(p.label ?? fieldNames[p.field] ?? p.field)}</th>
                   ))}
                 </tr>
               </thead>
@@ -137,7 +162,7 @@ export function SectionPrint({ layout, obs, fieldNames, label }: { layout: Secti
                   <tr key={i}>
                     <td>{i + 1}</td>
                     {item.parts.map((p) => (
-                      <td key={p.field}>{valueText(p, r, label)}</td>
+                      <td key={p.field}>{valueText(p, r, L)}</td>
                     ))}
                   </tr>
                 ))}
@@ -145,11 +170,11 @@ export function SectionPrint({ layout, obs, fieldNames, label }: { layout: Secti
             </table>
           );
         }
-        const text = valueText(item, obs.filter((o) => !layout.items.some((x) => isRepeat(x) && x.parts.some((p) => p.field === o.fieldCode))), label);
+        const text = valueText(item, obs.filter((o) => !layout.items.some((x) => isRepeat(x) && x.parts.some((p) => p.field === o.fieldCode))), L);
         if (!text) return null;
         return (
           <div key={n} className="pline">
-            <span className="pl">{item.label ?? fieldNames[item.field] ?? item.field}:</span> {text}
+            <span className="pl">{h(item.label ?? fieldNames[item.field] ?? item.field)}:</span> {text}
           </div>
         );
       })}
@@ -166,36 +191,112 @@ export function useVisitPrint(id: string | undefined) {
   if (core.data) seedLabels(core.data.visitReasons);
   const label = useLabels(d.data?.observations.map((o) => o.valueCode) ?? []);
   const fieldNames = Object.fromEntries((lists.data?.fields ?? []).map((f) => [f.fieldCode, f.field]));
-  return { lists, lh, d, label, fieldNames, ready: Boolean(lists.data && lh.data && d.data) };
+  const words = usePrintWords();
+  const [lang, setLang] = usePrintLang(d.data?.patient.printLanguage);
+  return { lists, lh, d, label, fieldNames, words: words.data?.words, lang, setLang, ready: Boolean(lists.data && lh.data && d.data && words.data) };
 }
 
+/**
+ * Full case paper. Tick boxes on top (not printed) choose the sections; which ones start ticked is
+ * a clinic setting per section ("Keep these ticks as default"). Language for the patient's words.
+ */
 export function PrintVisitPage() {
   const { id } = useParams();
-  const { lists, lh, d, label, fieldNames, ready } = useVisitPrint(id);
-  if (!ready) return <div className="muted">…</div>;
+  const qc = useQueryClient();
+  const { lists, lh, d, label, fieldNames, words, lang, setLang, ready } = useVisitPrint(id);
+  const defaults = useQuery({ queryKey: ['case-print'], queryFn: () => api<{ sections: Record<string, boolean>; defaults?: Record<string, boolean> }>('/api/settings/case-print') });
+  const [pick, setPick] = useState<Record<string, boolean>>({});
+  const [msg, setMsg] = useState('');
+  if (!ready || !defaults.data) return <div className="muted">…</div>;
   const { visit, patient, observations, sections } = d.data!;
+  const present = [
+    ...lists.data!.layout.map((s) => ({ key: s.key, title: s.title })),
+    ...EYE_SECTIONS.map((s) => ({ key: s.key, title: s.title })),
+  ].filter((s) => observations.some((o) => o.section === s.key));
+  const on = (k: string) => pick[k] ?? defaults.data!.sections[k] ?? defaults.data!.defaults?.[k] ?? true;
+  const keepDefault = async () => {
+    const next = { ...defaults.data!.sections, ...Object.fromEntries(present.map((s) => [s.key, on(s.key)])) };
+    try {
+      await api('/api/settings/case-print', { method: 'PUT', body: { sections: next } });
+      qc.setQueryData(['case-print'], { ...defaults.data, sections: next });
+      setMsg('Saved as the default ticks');
+    } catch {
+      setMsg('Only the doctor or admin can change the default');
+    }
+  };
+  const eyeOn = new Set(EYE_SECTIONS.map((s) => s.key).filter(on));
+  const h = (t: string) => printHeading(t, lang, words);
   return (
     <div className="paper A4">
       <PageSize size="A4" />
-      <AutoPrint ready={ready} />
+      <AutoPrint
+        ready={ready}
+        auto={false}
+        log={{ visitId: visit.id, what: 'case', lang }}
+        tools={
+          <div className="print-pick">
+            <b className="small">Print these:</b>
+            {present.map((s) => (
+              <label key={s.key}>
+                <input type="checkbox" checked={on(s.key)} onChange={(e) => setPick({ ...pick, [s.key]: e.target.checked })} /> {s.title}
+              </label>
+            ))}
+            <button className="small" onClick={keepDefault} title="Make these ticks the starting choice for every case print">
+              Keep these ticks as default
+            </button>
+            <LangSwitch value={lang} onChange={setLang} />
+            {msg && <span className="muted small">{msg}</span>}
+          </div>
+        }
+      />
       <Letterhead lh={lh.data?.letterhead} showDoctor />
-      <h3 className="ptitle">Case paper</h3>
+      <h3 className="ptitle">{h('Case paper')}</h3>
       <PatientLine p={patient} extra={`Visit ${visit.visitDate} · #${visit.queueNo}${d.data!.doctorName ? ` · ${/^dr\b/i.test(d.data!.doctorName) ? '' : 'Dr '}${d.data!.doctorName}` : ''}`} />
-      {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
+      {patient.allergies && <div className="pline error">{h('Allergies')}: {patient.allergies}</div>}
       {lists.data!.layout.map((s) => {
         const obs = observations.filter((o) => o.section === s.key);
-        const eyeBlock = s.key === 'HX' ? <EyeExamPrint key="eye" observations={observations} sections={sections} /> : null;
-        if (!obs.length) return eyeBlock;
+        const eyeBlock = s.key === 'HX' ? <EyeExamPrint key="eye" observations={observations} sections={sections} only={eyeOn} /> : null;
+        if (!obs.length || !on(s.key)) return eyeBlock;
         const meta = sections.find((x) => x.section === s.key);
         return (
           <div key={s.key}>
-            <SectionPrint layout={s} obs={obs} fieldNames={fieldNames} label={label} />
+            <SectionPrint layout={s} obs={obs} fieldNames={fieldNames} label={label} lang={lang} words={words} />
             {meta && <div className="pby">By {meta.performedByName}, {fmtDate(meta.performedAt)}</div>}
             {eyeBlock}
           </div>
         );
       })}
-      <Footer lh={lh.data?.letterhead} sign />
+      <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
+    </div>
+  );
+}
+
+/** One section of the visit, printed on its own (the Print button on each section). */
+export function PrintSectionPage() {
+  const { id } = useParams();
+  const [sp] = useSearchParams();
+  const key = sp.get('key') ?? '';
+  const { lists, lh, d, label, fieldNames, words, lang, setLang, ready } = useVisitPrint(id);
+  if (!ready) return <div className="muted">…</div>;
+  const { visit, patient, observations, sections } = d.data!;
+  const layout = lists.data!.layout.find((s) => s.key === key);
+  const obs = observations.filter((o) => o.section === key);
+  const meta = sections.find((x) => x.section === key);
+  const size = sp.get('size') === 'A4' ? 'A4' : 'A5';
+  return (
+    <div className={`paper ${size}`}>
+      <PageSize size={size} />
+      <AutoPrint ready={ready} log={{ visitId: visit.id, what: key, lang }} tools={<LangSwitch value={lang} onChange={setLang} />} />
+      <Letterhead lh={lh.data?.letterhead} showDoctor />
+      <PatientLine p={patient} extra={`${printHeading('Date', lang, words)} ${visit.visitDate}`} />
+      {!obs.length && <p className="muted">Nothing saved in this section yet.</p>}
+      {layout ? (
+        obs.length > 0 && <SectionPrint layout={layout} obs={obs} fieldNames={fieldNames} label={label} lang={lang} words={words} />
+      ) : (
+        <EyeExamPrint observations={observations} sections={sections} only={new Set([key])} />
+      )}
+      {layout && meta && <div className="pby">By {meta.performedByName}, {fmtDate(meta.performedAt)}</div>}
+      <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );
 }
@@ -205,25 +306,25 @@ export function PrintRxPage() {
   const { id } = useParams();
   const [sp] = useSearchParams();
   const size = sp.get('size') === 'A4' ? 'A4' : 'A5';
-  const { lists, lh, d, label, fieldNames, ready } = useVisitPrint(id);
+  const { lists, lh, d, label, fieldNames, words, lang, setLang, ready } = useVisitPrint(id);
   if (!ready) return <div className="muted">…</div>;
   const { visit, patient, observations } = d.data!;
   const keys = ['DX', 'RX', 'ADV'];
   return (
     <div className={`paper ${size}`}>
       <PageSize size={size} />
-      <AutoPrint ready={ready} />
+      <AutoPrint ready={ready} log={{ visitId: visit.id, what: 'rx', lang }} tools={<LangSwitch value={lang} onChange={setLang} />} />
       <Letterhead lh={lh.data?.letterhead} showDoctor />
-      <PatientLine p={patient} extra={`Date ${visit.visitDate}`} />
-      {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
+      <PatientLine p={patient} extra={`${printHeading('Date', lang, words)} ${visit.visitDate}`} />
+      {patient.allergies && <div className="pline error">{printHeading('Allergies', lang, words)}: {patient.allergies}</div>}
       <div className="rx">℞</div>
       {lists.data!.layout
         .filter((s) => keys.includes(s.key))
         .map((s) => {
           const obs = observations.filter((o) => o.section === s.key);
-          return obs.length ? <SectionPrint key={s.key} layout={s} obs={obs} fieldNames={fieldNames} label={label} /> : null;
+          return obs.length ? <SectionPrint key={s.key} layout={s} obs={obs} fieldNames={fieldNames} label={label} lang={lang} words={words} /> : null;
         })}
-      <Footer lh={lh.data?.letterhead} sign />
+      <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );
 }
