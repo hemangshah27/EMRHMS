@@ -9,10 +9,11 @@ import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists } from '../lists';
 import { ageSex } from './Patients';
 import { CancelBox } from '../clinical/CancelBox';
+import { MobileCheck } from '../clinical/MobileCheck';
 
 type Row = {
   visit: { id: string; queueNo: number; status: string; reason: string | null; reasons?: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
-  patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null };
+  patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null; mobileVerifiedNumber?: string | null };
   doctorName: string | null;
 };
 
@@ -116,6 +117,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
               <td className="who-cell">
                 <strong>{r.patient.name}</strong> <span className="muted">{ageSex(r.patient)}</span>
                 <div className="code">{r.patient.patientNo}</div>
+                <MobileCheck compact patientId={r.patient.id} mobile={r.patient.mobile} verifiedNumber={r.patient.mobileVerifiedNumber} canEdit={canEdit(me, SECTION.registration)} />
               </td>
               <td>
                 {r.visit.reasons ? r.visit.reasons.split(',').map(labelOf).join(', ') : labelOf(r.visit.reason)}

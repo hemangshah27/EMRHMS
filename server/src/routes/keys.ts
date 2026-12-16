@@ -8,6 +8,7 @@ import { appUser, masterItem, masterOption, observation, organisation, patient, 
 import { HttpError, actorOf, parse, requireAny, requireLogin } from '../http.js';
 import { logActivity } from '../audit/log.js';
 import { getSetting } from './settings.js';
+import { ruleValues } from './rules.js';
 
 export const F_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 
@@ -63,10 +64,10 @@ export function followUpDate(visitDate: string, label: string): string | null {
 }
 
 /** A mobile number as WhatsApp wants it: country code and digits only (India +91 when 10 digits). */
-export function waNumber(mobile: string | null | undefined): string | null {
+export function waNumber(mobile: string | null | undefined, cc = 91): string | null {
   const digits = (mobile ?? '').replace(/\D/g, '');
-  if (/^[6-9]\d{9}$/.test(digits)) return `91${digits}`;
-  if (/^0[6-9]\d{9}$/.test(digits)) return `91${digits.slice(1)}`;
+  if (/^[6-9]\d{9}$/.test(digits)) return `${cc}${digits}`;
+  if (/^0[6-9]\d{9}$/.test(digits)) return `${cc}${digits.slice(1)}`;
   if (digits.length >= 11 && digits.length <= 15) return digits;
   return null;
 }
@@ -103,7 +104,7 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
    * filled from the visit's follow-up (ADV-04) and the letterhead. Staff send it from their own WhatsApp:
    * nothing is sent by the server.
    */
-  app.get<{ Params: { id: string }; Querystring: { visit?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { visit?: string; kind?: string } }>(
     '/api/patients/:id/message',
     { preHandler: requireAny([SECTION.registration, SECTION.queue, SECTION.billing, SECTION.examination, SECTION.diagnosisRx], 'view') },
     async (req) => {
@@ -141,8 +142,11 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           .replace(/\{date\}/g, due ? fmtDay(due) : '')
           .replace(/\{phone\}/g, lh?.phone || 'the clinic')
           .replace(/\{doctor\}/g, lh?.doctorName || '');
-      const text = fill(tpl(due ? 'MSG-01' : 'MSG-02'));
-      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: waNumber(p.mobile ?? p.altMobile), visitId: v?.id ?? null, followUp, dueDate: due, template: due ? 'MSG-01' : 'MSG-02', text };
+      // registration check (RUL-004) or follow-up
+      const template = req.query.kind === 'register' ? 'MSG-03' : due ? 'MSG-01' : 'MSG-02';
+      const text = fill(tpl(template)).replace(/\{patientNo\}/g, p.patientNo);
+      const cc = (await ruleValues(ctx.db)).num('RUL-003', 91);
+      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: waNumber(p.mobile ?? p.altMobile, cc), visitId: v?.id ?? null, followUp, dueDate: due, template, text };
     },
   );
 }

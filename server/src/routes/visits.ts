@@ -97,7 +97,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const me = req.user!;
     const date = req.query.date ?? todayLocal();
     const rows = await ctx.db
-      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile }, doctorName: appUser.displayName })
+      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile, mobileVerifiedNumber: patient.mobileVerifiedNumber }, doctorName: appUser.displayName })
       .from(visit)
       .innerJoin(patient, eq(patient.id, visit.patientId))
       .leftJoin(appUser, eq(appUser.id, visit.doctorId))

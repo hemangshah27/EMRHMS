@@ -71,6 +71,13 @@
       "when": 1797620003000,
       "tag": "0009_function_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797620004000,
+      "tag": "0010_screen_rules",
+      "breakpoints": true
     }
   ]
 }

@@ -77,3 +77,22 @@ export function labelOf(code: string | null | undefined) {
 export function soleDoctor(lists: CoreLists | undefined): string {
   return lists?.doctors.length === 1 ? lists.doctors[0]!.id : '';
 }
+
+export type ScreenRule = { code: string; screen: string; section: string; field: string; rule: string; kind: 'switch' | 'number'; defaultValue: boolean | number; value: boolean | number };
+
+/** Screen rules (CORE "Screen rules", Settings > Rules), with helpers that fall back to the default. */
+export function useRules() {
+  const q = useQuery({ queryKey: ['rules'], queryFn: () => api<{ rules: ScreenRule[] }>('/api/rules'), staleTime: 60_000 });
+  const map = new Map((q.data?.rules ?? []).map((r) => [r.code, r.value]));
+  return {
+    ...q,
+    on: (code: string, fallback = false) => {
+      const v = map.get(code);
+      return typeof v === 'boolean' ? v : fallback;
+    },
+    num: (code: string, fallback: number) => {
+      const v = map.get(code);
+      return typeof v === 'number' ? v : fallback;
+    },
+  };
+}

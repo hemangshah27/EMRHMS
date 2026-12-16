@@ -11,3 +11,4 @@ export * from './assist.js';
 export * from './workups.js';
 export * from './trends.js';
 export * from './printwords.js';
+export * from './mobile.js';

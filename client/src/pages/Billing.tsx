@@ -6,7 +6,7 @@ import { BILL_STATUS, DISCOUNT, SECTION, paiseToRupees, type SessionUser } from 
 import { api, errorText, fmtDate } from '../api';
 import { canEdit } from '../App';
 import { t } from '../i18n';
-import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
 import type { Patient } from './Patients';
 import { useVisitCharges } from '../clinical/Charges';
 import { CancelBox } from '../clinical/CancelBox';
@@ -109,6 +109,11 @@ export function NewBillPage() {
   const [discValue, setDiscValue] = useState('');
   const [discReason, setDiscReason] = useState('');
   const [payNow, setPayNow] = useState(true);
+  const rules = useRules();
+  // RUL-010: "Receive payment now" ticked at start or not
+  useEffect(() => {
+    if (rules.data) setPayNow(rules.on('RUL-010', true));
+  }, [rules.data]);
   const [method, setMethod] = useState('BL-02-001');
   const [amount, setAmount] = useState<string | null>(null);
   const [ref, setRef] = useState('');
@@ -135,6 +140,7 @@ export function NewBillPage() {
   const dv = Number(discValue || 0);
   const discount = discType === DISCOUNT.percent ? Math.round((subtotal * dv) / 100) : discType === DISCOUNT.fixed ? Math.round(dv * 100) : 0;
   const total = Math.max(0, subtotal - discount);
+  const discountNeedsReason = discount > 0 && !discReason.trim() && rules.on('RUL-009', true);
   const payAmount = amount ?? (total / 100).toFixed(2);
 
   useSelectPatient(p.data ? { patientId, name: p.data.patient.name, visitId } : null);
@@ -274,7 +280,8 @@ export function NewBillPage() {
         )}
       </div>
       {err && <p className="error">{err}</p>}
-      <button className="primary" disabled={!lines.length} onClick={() => save()}>
+      {discountNeedsReason && <p className="error small">Give a reason for the discount (rule RUL-009).</p>}
+      <button className="primary" disabled={!lines.length || discountNeedsReason} onClick={() => save()}>
         {t('save')} {t('bill').toLowerCase()}
       </button>
     </div>

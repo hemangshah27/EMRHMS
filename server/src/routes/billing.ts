@@ -1,3 +1,4 @@
+import { ruleValues } from './rules.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { BILL_STATUS, CancelRequest, CreateBillRequest, DISCOUNT, PaymentRequest, SECTION } from '@avc/shared';
@@ -78,6 +79,8 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post('/api/bills', { preHandler: requireAccess(SECTION.billing, 'edit') }, async (req) => {
     const body = parse(CreateBillRequest, req.body);
     const me = req.user!;
+    if (body.discount && body.discount.value > 0 && !body.discount.reason?.trim() && (await ruleValues(ctx.db)).on('RUL-009', true))
+      throw new HttpError(400, 'Give a reason for the discount (Settings > Rules RUL-009)');
     return ctx.db.transaction(async (tx) => {
       const [p] = await tx.select().from(patient).where(and(eq(patient.id, body.patientId), eq(patient.organisationId, me.organisationId)));
       if (!p) throw new HttpError(404, 'Patient not found');

@@ -329,6 +329,10 @@ export const patient = pgTable(
     consentForm: text('consent_form'),
     consentAt: timestamp('consent_at', { withTimezone: true }),
     consentBy: uuid('consent_by'),
+    /** Mobile checked by a WhatsApp confirmation (screen rule RUL-004): when, by whom, and which number. */
+    mobileVerifiedAt: timestamp('mobile_verified_at', { withTimezone: true }),
+    mobileVerifiedBy: uuid('mobile_verified_by'),
+    mobileVerifiedNumber: text('mobile_verified_number'),
     /** Language the patient prefers for prints: en, hi or gu. */
     printLanguage: text('print_language').notNull().default('en'),
     createdAt: createdAt(),

@@ -1,12 +1,13 @@
 import { setSelected, useKeyAction, useSelectPatient } from '../keys';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { SECTION, ageFrom, paiseToRupees, type SessionUser } from '@avc/shared';
+import { SECTION, ageFrom, normalizeMobile, paiseToRupees, type SessionUser } from '@avc/shared';
 import { ApiError, api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
-import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
+import { MobileCheck, openFollowUpMessageRegister } from '../clinical/MobileCheck';
 import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
 import { FlagsLine, ReasonPicker, reasonText } from '../clinical/Flags';
 
@@ -30,6 +31,8 @@ export type Patient = {
   occupation?: string | null;
   occupationBy?: string | null;
   occupationAt?: string | null;
+  mobileVerifiedNumber?: string | null;
+  mobileVerifiedAt?: string | null;
   allergies: string | null;
   printLanguage: 'en' | 'hi' | 'gu';
   consentAt: string | null;
@@ -167,8 +170,35 @@ function toInput(f: Form) {
   };
 }
 
+/** Mobile number checked as it is typed: digits without the country code (rules RUL-002, RUL-003). */
+function MobileBox({ label, value, onChange, required }: { label: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean }) {
+  const rules = useRules();
+  const digits = rules.num('RUL-002', 10);
+  const cc = rules.num('RUL-003', 91);
+  const n = value.trim() ? normalizeMobile(value, digits, cc) : null;
+  const typed = value.replace(/\D/g, '').length;
+  return (
+    <label>
+      <span>
+        {label} {required && '*'} <span className="muted small">({digits} digits)</span>
+      </span>
+      <input inputMode="tel" className={n && !n.ok ? 'bad' : ''} value={value} onChange={onChange} placeholder={`${digits} digits, +${cc} not needed`} />
+      {n && !n.ok && <span className="error small">{typed}/{digits} digits</span>}
+    </label>
+  );
+}
+
+/** True when the mobile boxes follow the rules (empty is fine unless RUL-001 needs one). */
+function mobilesOk(f: Form, rules: ReturnType<typeof useRules>) {
+  const digits = rules.num('RUL-002', 10);
+  const cc = rules.num('RUL-003', 91);
+  if (rules.on('RUL-001') && !f.mobile.trim()) return false;
+  return [f.mobile, f.altMobile].every((m) => !m.trim() || normalizeMobile(m, digits, cc).ok);
+}
+
 function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void }) {
   const lists = useCoreLists();
+  const rules = useRules();
   return (
     <div className={`form-grid ${compact ? 'compact' : ''}`}>
       <label className="span2">
@@ -209,14 +239,8 @@ function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Fo
           ))}
         </select>
       </label>
-      <label>
-        {t('mobile')}
-        <input inputMode="tel" value={f.mobile} onChange={set('mobile')} />
-      </label>
-      <label>
-        Other mobile
-        <input inputMode="tel" value={f.altMobile} onChange={set('altMobile')} />
-      </label>
+      <MobileBox label={t('mobile')} value={f.mobile} onChange={set('mobile')} required={rules.on('RUL-001')} />
+      <MobileBox label="Other mobile" value={f.altMobile} onChange={set('altMobile')} />
       <label className="span2">
         {t('city')}
         <input value={f.city} onChange={set('city')} />
@@ -285,6 +309,13 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
   const [f, setF] = useState<Form>(() => ({ ...toForm(), name: sp.get('name') ?? '', mobile: sp.get('mobile') ?? '' }));
   const [consent, setConsent] = useState(false);
   const [queue, setQueue] = useState(true);
+  const rules = useRules();
+  // RUL-007: "Add to today's queue" ticked at start or not
+  useEffect(() => {
+    if (rules.data) setQueue(rules.on('RUL-007', true));
+  }, [rules.data]);
+  const consentNeeded = rules.on('RUL-005', true);
+  const reasonNeeded = queue && !appointmentId && rules.on('RUL-008');
   const [reasons, setReasons] = useState<string[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [err, setErr] = useState('');
@@ -311,6 +342,8 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
       }
       void qc.invalidateQueries({ queryKey: ['patients'] });
       void qc.invalidateQueries({ queryKey: ['queue'] });
+      // RUL-004: WhatsApp check of the mobile number; staff tick Verified when the patient has it
+      if (rules.on('RUL-004') && r.patient.mobile) await openFollowUpMessageRegister(r.patient.id).catch(() => {});
       nav(queue ? '/queue' : `/patients/${r.patient.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -339,6 +372,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
       <PatientFields f={f} set={set} compact setOcc={(codes) => setF({ ...f, occupation: codes })} />
       <label className="check">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}
+        {!consentNeeded && <span className="muted small"> (not needed: rule RUL-005 is off)</span>}
       </label>
       <div className="row wrap">
         <label className="check">
@@ -382,10 +416,12 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
         </div>
       )}
       {err && <p className="error">{err}</p>}
-      <button className="primary" disabled={!consent}>
+      <button className="primary" disabled={(consentNeeded && !consent) || !mobilesOk(f, rules) || (reasonNeeded && !reasons.length)}>
         {t('register')}
       </button>
-      {!consent && <span className="muted"> Tick the consent box to register.</span>}
+      {consentNeeded && !consent && <span className="muted"> Tick the consent box to register.</span>}
+      {!mobilesOk(f, rules) && <span className="muted"> Check the mobile number.</span>}
+      {reasonNeeded && !reasons.length && <span className="muted"> Tick the reason for visit.</span>}
     </form>
     {aside ?? <UpcomingAppointments />}
     </div>
@@ -521,6 +557,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
               )}
             </div>
             {p.allergies && <div className="error">Allergies: {p.allergies}</div>}
+            <MobileCheck patientId={p.id} mobile={p.mobile} verifiedNumber={p.mobileVerifiedNumber} canEdit={canEdit(me, SECTION.registration)} onChanged={() => void d.refetch()} />
             <div className="muted">
               Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
             </div>
