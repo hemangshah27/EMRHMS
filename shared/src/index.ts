@@ -10,3 +10,4 @@ export * from './facts.js';
 export * from './assist.js';
 export * from './workups.js';
 export * from './trends.js';
+export * from './printwords.js';

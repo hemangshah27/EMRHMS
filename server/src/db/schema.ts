@@ -629,3 +629,49 @@ export const patientFlagNote = pgTable('patient_flag_note', {
   byName: text('by_name').notNull(),
   at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Each print of a visit (a section, the case paper, the prescription, a surgery estimate), for the "printed" marks. */
+export const printLog = pgTable(
+  'print_log',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    /** section key (VIS, E-RF ...), or case, rx, estimate */
+    what: text('what').notNull(),
+    lang: text('lang').notNull().default('en'),
+    /** what was printed when it is not in the visit's records (estimate lines) */
+    data: jsonb('data'),
+    byId: uuid('by_id').notNull(),
+    byName: text('by_name').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('print_log_visit_idx').on(t.visitId, t.what)],
+);
+
+/** Procedures and services done during a visit, marked by the optometrist or doctor, waiting for the bill at reception. */
+export const visitCharge = pgTable(
+  'visit_charge',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    /** BL-01 service code */
+    serviceCode: text('service_code').notNull(),
+    qty: integer('qty').notNull().default(1),
+    note: text('note'),
+    addedBy: uuid('added_by').notNull(),
+    addedByName: text('added_by_name').notNull(),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+    /** set when reception puts it on a bill */
+    billId: uuid('bill_id'),
+  },
+  (t) => [index('visit_charge_visit_idx').on(t.visitId)],
+);

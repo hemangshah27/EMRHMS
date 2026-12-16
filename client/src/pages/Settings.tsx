@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { SECTION, type LetterheadSettings, type SessionUser } from '@avc/shared';
+import { PRINT_WORD_FIELDS, SECTION, printWord, type LetterheadSettings, type PrintWordOverrides, type SessionUser } from '@avc/shared';
 import { api, errorText } from '../api';
 import { canEdit } from '../App';
 import { t } from '../i18n';
+import type { PrintWordsReply } from '../clinical/Prints';
 
 type Service = { code: string; label: string; module: string; rate: number | null; active: boolean };
 
@@ -112,6 +113,87 @@ export function SettingsPage({ me }: { me: SessionUser }) {
           </button>
         )}
       </div>
+      <PrintWordsCard editable={editable || canEdit(me, SECTION.diagnosisRx)} />
+    </div>
+  );
+}
+
+/**
+ * Print words (Hindi / Gujarati): the words printed for the patient. Drafts are shown faint; type a
+ * correction to replace a draft, or leave it blank to keep the draft (English when there is none).
+ */
+function PrintWordsCard({ editable }: { editable: boolean }) {
+  const [field, setField] = useState('RX-02');
+  const words = useQuery({ queryKey: ['print-words'], queryFn: () => api<PrintWordsReply>('/api/settings/print-words') });
+  const opts = useQuery({ queryKey: ['print-word-opts', field], queryFn: () => api<{ options: { code: string; label: string }[] }>(`/api/lists/options?field=${field}&limit=200`) });
+  const [edit, setEdit] = useState<PrintWordOverrides>({});
+  const [msg, setMsg] = useState('');
+  const own = (code: string, l: 'hi' | 'gu') => edit[code]?.[l] ?? words.data?.words[code]?.[l] ?? '';
+  const draft = (code: string, label: string, l: 'hi' | 'gu') => printWord(code, label, l, words.data?.drafts, field);
+  const save = async () => {
+    setMsg('');
+    try {
+      const r = await api<{ words: PrintWordOverrides }>('/api/settings/print-words', { method: 'PUT', body: { words: edit } });
+      words.refetch();
+      setEdit({});
+      setMsg(`Saved (${Object.keys(r.words).length} corrected words in all).`);
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  return (
+    <div className="card">
+      <h2>Print words (Hindi / Gujarati)</h2>
+      <p className="muted small">
+        Medicine doses, instructions and advice print in the patient's language. Faint words are drafts that need a check by a native speaker: type the right words to replace them. Words left blank and
+        without a draft print in English.
+      </p>
+      <select value={field} onChange={(e) => (setField(e.target.value), setEdit({}))}>
+        {PRINT_WORD_FIELDS.map((f) => (
+          <option key={f} value={f}>
+            {f}
+          </option>
+        ))}
+      </select>
+      <table className="data small">
+        <thead>
+          <tr>
+            <th>English</th>
+            <th>हिन्दी</th>
+            <th>ગુજરાતી</th>
+          </tr>
+        </thead>
+        <tbody>
+          {opts.data?.options.map((o) => (
+            <tr key={o.code}>
+              <td>
+                {o.label} <span className="code">{o.code}</span>
+              </td>
+              {(['hi', 'gu'] as const).map((l) => {
+                const d = draft(o.code, o.label, l);
+                return (
+                  <td key={l}>
+                    <input
+                      disabled={!editable}
+                      value={own(o.code, l)}
+                      placeholder={d !== o.label ? d : ''}
+                      onChange={(e) => setEdit({ ...edit, [o.code]: { ...(edit[o.code] ?? words.data?.words[o.code] ?? {}), [l]: e.target.value } })}
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {editable && (
+        <div className="row">
+          <button className="primary" disabled={!Object.keys(edit).length} onClick={save}>
+            {t('save')}
+          </button>
+          {msg && <span className="muted">{msg}</span>}
+        </div>
+      )}
     </div>
   );
 }

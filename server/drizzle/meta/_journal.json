@@ -57,6 +57,13 @@
       "when": 1797620001000,
       "tag": "0007_frequent_options",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797620002000,
+      "tag": "0008_prints_and_visit_charges",
+      "breakpoints": true
     }
   ]
 }

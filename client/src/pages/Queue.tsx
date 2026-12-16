@@ -33,6 +33,9 @@ export function QueuePage({ me }: { me: SessionUser }) {
     refetchInterval: 20_000,
   });
   if (lists.data) seedLabels([...lists.data.visitReasons, ...lists.data.visitStatuses, ...lists.data.visitModes]);
+  // visits with procedures marked by the optometrist / doctor and not yet billed
+  const toBill = useQuery({ queryKey: ['charges-pending'], enabled: canView(me, SECTION.billing), refetchInterval: 20_000, queryFn: () => api<{ pending: { visitId: string; n: number }[] }>('/api/charges/pending') });
+  const billCount = (visitId: string) => toBill.data?.pending.find((p) => p.visitId === visitId)?.n ?? 0;
   const status = async (id: string, s: string, reason?: string) => {
     try {
       await api(`/api/visits/${id}/status`, { body: { status: s, reason } });
@@ -93,7 +96,16 @@ export function QueuePage({ me }: { me: SessionUser }) {
                 <div className="muted">{labelOf(r.visit.mode)}</div>
               </td>
               <td>{r.doctorName ?? '—'}</td>
-              <td>{labelOf(r.visit.status)}</td>
+              <td>
+                {labelOf(r.visit.status)}
+                {billCount(r.visit.id) > 0 && (
+                  <div>
+                    <span className="print-mark stale" title="Procedures marked by the optometrist or doctor, not billed yet">
+                      ₹ {billCount(r.visit.id)} to bill
+                    </span>
+                  </div>
+                )}
+              </td>
               <td>{new Date(r.visit.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
               <td className="actions">
                 {mayCall && r.visit.status === VISIT_STATUS.waiting && <button onClick={() => status(r.visit.id, VISIT_STATUS.engaged)}>{t('call')}</button>}

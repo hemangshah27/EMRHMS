@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { eyeSectionProblems, type EyeSectionDef } from '@avc/shared';
 import { api, errorText, fmtDate } from '../api';
 import { t } from '../i18n';
 import { labelOf, seedLabels, type Opt } from '../lists';
 import type { Obs, SectionRow, Val } from '../pages/Visit';
+import { SectionPrintButton, VisitIdContext, printState } from '../clinical/Prints';
 
 export type Eye = 'RE' | 'LE';
 export const BOTH: Eye[] = ['RE', 'LE'];
@@ -101,11 +102,18 @@ export function EyeCard(props: {
   children: ReactNode;
 }) {
   const { def, meta, editable, state } = props;
+  const visitId = useContext(VisitIdContext);
+  const prints = useQuery({ queryKey: ['prints', visitId], enabled: !!visitId, queryFn: () => api<{ prints: Record<string, { lang: string; by: string; at: string; count: number }> }>(`/api/visits/${visitId}/prints`), refetchInterval: 20_000 });
+  const mark = prints.data?.prints[def.key];
+  const pState = printState(mark, meta?.updatedAt ?? meta?.performedAt);
   return (
-    <section className="card eye-card" id={props.id}>
+    <section className={`card eye-card ${pState === 'printed' ? 'printed' : pState === 'stale' ? 'printed-stale' : ''}`} id={props.id}>
       <div className="eye-card-head">
         <h2>{def.title}</h2>
-        <div className="row tight">{props.tools}</div>
+        <div className="row tight">
+          {props.tools}
+          {visitId && meta && <SectionPrintButton visitId={visitId} what={def.key} mark={mark} changedAt={meta.updatedAt ?? meta.performedAt} />}
+        </div>
       </div>
       <div className={`performed ${meta ? '' : 'none'}`}>
         {meta ? (

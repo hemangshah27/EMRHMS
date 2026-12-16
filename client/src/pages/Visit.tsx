@@ -14,6 +14,8 @@ import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
 import { WheelInput, type ValueRange } from '../clinical/WheelInput';
 import { OrderedChips, byUse, useFrequent } from '../clinical/OrderedChips';
 import { changedByWheel } from '../wheel';
+import { ChargesCard } from '../clinical/Charges';
+import { SectionPrintButton, VisitIdContext, printState, usePrints } from '../clinical/Prints';
 import { api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { useEyeLists } from '../eye/common';
@@ -144,6 +146,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
     ...layout.filter((s) => before.includes(s.key)).map((s) => ({ key: s.key, title: s.title })),
     ...eyeDefs.map((s) => ({ key: s.key, title: s.title })),
     ...layout.filter((s) => !before.includes(s.key)).flatMap((s) => (s.key === 'DX' && workupCard ? [{ key: s.key, title: s.title }, { key: 'E-DW', title: 'Workups' }] : [{ key: s.key, title: s.title }])),
+    { key: 'CHARGES', title: 'Procedures for billing' },
   ];
   const done = new Set(d.data.sections.map((s) => s.section));
 
@@ -154,6 +157,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   ) : null;
   return (
     <ClinicalContext.Provider value={ctxValue}>
+    <VisitIdContext.Provider value={visit.id}>
     <CaseLists.Provider value={caseLists}>
     <div className={eyeClinic ? 'eye-visit' : ''}>
       <div className="card sticky">
@@ -187,6 +191,9 @@ export function VisitPage({ me }: { me: SessionUser }) {
                 {t('print')} {t('prescription')} A5
               </button>
             )}
+            <button onClick={() => nav(`/visits/${visit.id}/estimate`)} title="Proposed surgery and its estimated costs, in the patient's language">
+              Surgery estimate
+            </button>
             {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${patient.id}&visit=${visit.id}`)}>{t('bill')}</button>}
           </div>
         </div>
@@ -210,17 +217,22 @@ export function VisitPage({ me }: { me: SessionUser }) {
             {layout.filter((s) => before.includes(s.key)).map(cpCard)}
             <EyeCards visitId={visit.id} me={me} detail={d.data} cancelled={visit.status === VISIT_STATUS.cancelled} onSaved={refresh} defs={eyeDefs} />
             {layout.filter((s) => !before.includes(s.key)).flatMap(afterDx)}
+            <ChargesCard visitId={visit.id} canEdit={[SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx, SECTION.eyeExam, SECTION.eyeTests].some((x) => canEdit(me, x)) && visit.status !== VISIT_STATUS.cancelled} />
           </div>
           {panel}
         </div>
       ) : (
         <div className="visit-split no-rail">
-          <div>{layout.map(cpCard)}</div>
+          <div>
+            {layout.map(cpCard)}
+            <ChargesCard visitId={visit.id} canEdit={[SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx, SECTION.eyeExam, SECTION.eyeTests].some((x) => canEdit(me, x)) && visit.status !== VISIT_STATUS.cancelled} />
+          </div>
           {panel}
         </div>
       )}
     </div>
     </CaseLists.Provider>
+    </VisitIdContext.Provider>
     </ClinicalContext.Provider>
   );
 }
@@ -309,12 +321,18 @@ function SectionEditor(props: {
     }
   };
 
+  const prints = usePrints(props.visitId);
+  const mark = prints.data?.prints[layout.key];
+  const pState = printState(mark, meta?.updatedAt ?? meta?.performedAt);
   return (
-    <div className="card section" id={layout.key}>
+    <div className={`card section ${pState === 'printed' ? 'printed' : pState === 'stale' ? 'printed-stale' : ''}`} id={layout.key}>
       <div className="row between">
         <h3>{layout.title}</h3>
-        <span className="muted small">
-          {meta ? `${t('performedBy')}: ${meta.performedByName}, ${fmtDate(meta.performedAt)}${meta.updatedAt ? ` (changed ${fmtDate(meta.updatedAt)})` : ''}` : ''}
+        <span className="row tight" style={{ margin: 0 }}>
+          <span className="muted small">
+            {meta ? `${t('performedBy')}: ${meta.performedByName}, ${fmtDate(meta.performedAt)}${meta.updatedAt ? ` (changed ${fmtDate(meta.updatedAt)})` : ''}` : ''}
+          </span>
+          {meta && <SectionPrintButton visitId={props.visitId} what={layout.key} mark={mark} changedAt={meta.updatedAt ?? meta.performedAt} />}
         </span>
       </div>
       {layout.items.map((item, n) =>

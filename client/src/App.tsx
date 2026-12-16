@@ -19,7 +19,8 @@ import { HistoryPage } from './pages/History';
 import { BillsPage, NewBillPage, BillDetailPage } from './pages/Billing';
 import { SettingsPage } from './pages/Settings';
 import { ReportsPage } from './pages/Reports';
-import { PrintBillPage, PrintRxPage, PrintVisitPage } from './pages/Print';
+import { EstimatePage, PrintEstimatePage } from './pages/Estimate';
+import { PrintBillPage, PrintRxPage, PrintVisitPage, PrintSectionPage } from './pages/Print';
 import { PrintEyeRxPage, PrintGlassesPage } from './pages/PrintEye';
 import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
@@ -49,6 +50,8 @@ function PrintRoutes() {
   return (
     <Routes>
       <Route path="/print/visit/:id" element={<PrintVisitPage />} />
+      <Route path="/print/section/:id" element={<PrintSectionPage />} />
+      <Route path="/print/estimate/:id" element={<PrintEstimatePage />} />
       <Route path="/print/rx/:id" element={<PrintRxPage />} />
       <Route path="/print/bill/:id" element={<PrintBillPage />} />
       <Route path="/print/eye-rx/:id" element={<PrintEyeRxPage />} />
@@ -132,6 +135,7 @@ function Chrome({ user }: { user: SessionUser }) {
           <Route path="/queue" element={<QueuePage me={user} />} />
           <Route path="/appointments" element={<AppointmentsPage me={user} />} />
           <Route path="/visits/:id" element={<VisitPage me={user} />} />
+          <Route path="/visits/:id/estimate" element={<EstimatePage />} />
           <Route path="/billing" element={<BillsPage me={user} />} />
           <Route path="/billing/new" element={<NewBillPage />} />
           <Route path="/billing/:id" element={<BillDetailPage me={user} />} />
