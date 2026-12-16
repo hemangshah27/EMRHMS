@@ -52,7 +52,7 @@ export const RegisterPatientRequest = z.object({
   consent: z.boolean(),
   /** Also put the patient in today's queue. */
   startVisit: z
-    .object({ reason: code.optional().nullable(), mode: code.optional().nullable(), doctorId: z.string().uuid().optional().nullable() })
+    .object({ reason: code.optional().nullable(), reasons: z.array(code).max(10).optional().nullable(), mode: code.optional().nullable(), doctorId: z.string().uuid().optional().nullable() })
     .optional()
     .nullable(),
   /** Save even though a patient with the same name and mobile exists. */
@@ -65,6 +65,7 @@ export const CancelRequest = z.object({ reason: z.string().trim().min(3, 'Give a
 export const CreateVisitRequest = z.object({
   patientId: z.string().uuid(),
   reason: code.optional().nullable(),
+  reasons: z.array(code).max(10).optional().nullable(),
   mode: code.optional().nullable(),
   doctorId: z.string().uuid().optional().nullable(),
   appointmentId: z.string().uuid().optional().nullable(),
@@ -182,3 +183,20 @@ export function ageFrom(dob: string, today = new Date()): number {
 export function paiseToRupees(p: number): string {
   return (p / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+/** Reasons for visit (VIS-01 codes), shared by every desk. */
+export const VisitReasonsRequest = z.object({ reasons: z.array(code).max(10) });
+
+/** Attention flag on a patient (ATN codes): raised, followed up, resolved. */
+export const RaiseFlagRequest = z.object({
+  code,
+  note: z.string().trim().max(1000).optional().nullable(),
+  visitId: z.string().uuid().optional().nullable(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+});
+export const FlagNoteRequest = z.object({
+  outcome: code.optional().nullable(),
+  note: z.string().trim().max(1000).optional().nullable(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+}).refine((v) => !!(v.outcome || v.note), { message: 'Pick what was done or write a remark' });
+export const ResolveFlagRequest = z.object({ resolution: z.string().trim().min(2, 'Write how it was resolved').max(1000) });

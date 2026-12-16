@@ -54,7 +54,7 @@ export function useHistory(patientId: string | undefined, visitId?: string) {
  * Carry out what a suggestion offers, then record the doctor's answer. Each action writes the
  * section the doctor would have written by hand, so "performed by" and the activity log show it.
  */
-export async function applyAction(visitId: string, observations: Obs[], a: AssistAction) {
+export async function applyAction(visitId: string, observations: Obs[], a: AssistAction, patientId?: string) {
   const entriesOf = (section: string) => groupEntries(observations.filter((o) => o.section === section));
   const putSection = (section: string, entries: { entryId: string | null; values: Val[] }[]) =>
     api(`/api/visits/${visitId}/sections/${section}`, { method: 'PUT', body: { entries: entries.filter((e) => e.values.length) } });
@@ -95,6 +95,11 @@ export async function applyAction(visitId: string, observations: Obs[], a: Assis
     }
     case 'open-workup':
       return;
+    case 'add-flag': {
+      if (!patientId) throw new Error('Open the visit to flag the patient');
+      await api(`/api/patients/${patientId}/flags`, { body: { code: a.code, note: a.note ?? null, visitId } });
+      return;
+    }
   }
 }
 

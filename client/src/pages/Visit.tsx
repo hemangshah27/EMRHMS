@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EYES, EYE_SECTIONS, SECTION, VISIT_STATUS, ageOn, isRepeat, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
 import { useAssist, useHistory, useIcd10, useWorkupLists } from '../clinical/hooks';
 import { AssistPanel } from '../clinical/AssistPanel';
 import { HeaderStrip } from '../clinical/HeaderStrip';
 import { OccupationLine } from '../clinical/Occupation';
+import { FlagsLine, ReasonLine, reasonText, useFlagLists } from '../clinical/Flags';
 import { FamilyEditor, QuickTickPick, useQuickPicks, type QuickGroup } from '../clinical/HistoryPick';
 import { WorkupsCard } from '../clinical/Workups';
 import { ClinicalContext, GradePick } from '../clinical/GradePick';
@@ -44,7 +45,7 @@ export type Obs = {
 };
 export type SectionRow = { section: string; performedByName: string; performedAt: string; updatedAt: string | null };
 export type VisitDetail = {
-  visit: { id: string; visitDate: string; queueNo: number; status: string; reason: string | null; doctorId: string | null; patientId: string };
+  visit: { id: string; visitDate: string; queueNo: number; status: string; reason: string | null; reasons: string | null; doctorId: string | null; patientId: string };
   patient: Patient;
   doctorName: string | null;
   sections: SectionRow[];
@@ -72,6 +73,9 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const nav = useNavigate();
   const lists = useCasePaperLists();
   const core = useCoreLists();
+  const qc = useQueryClient();
+  const flagLists = useFlagLists();
+  if (flagLists.data) seedLabels(flagLists.data.flags);
   const d = useQuery({ queryKey: ['visit', id], queryFn: () => api<VisitDetail>(`/api/visits/${id}`) });
   const [msg, setMsg] = useState('');
   if (lists.data) seedLabels(lists.data.options);
@@ -86,6 +90,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
     void d.refetch();
     void assist.refetch();
     void history.refetch();
+    void qc.invalidateQueries({ queryKey: ['flags'] });
   };
 
   if (!d.data || !lists.data) return <div className="muted">…</div>;
@@ -143,7 +148,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
   const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination) };
   const panel = assist.data ? (
-    <AssistPanel visitId={visit.id} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
+    <AssistPanel visitId={visit.id} patientId={visit.patientId} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
   ) : null;
   return (
     <ClinicalContext.Provider value={ctxValue}>
@@ -155,7 +160,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
             <h2>
               <Link to={`/patients/${patient.id}`}>{patient.name}</Link> <span className="muted">{ageSex(patient)}</span>
             </h2>
-            <span className="code">{patient.patientNo}</span> · visit {visit.visitDate} #{visit.queueNo} · {labelOf(visit.reason)} · {labelOf(visit.status)}
+            <span className="code">{patient.patientNo}</span> · visit {visit.visitDate} #{visit.queueNo} · {visit.reasons ? reasonText(visit.reasons.split(','), core.data?.visitReasons) : labelOf(visit.reason)} · {labelOf(visit.status)}
             {d.data.doctorName && <> · {/^dr\b/i.test(d.data.doctorName) ? "" : "Dr "}{d.data.doctorName}</>}
           </div>
           <div className="row wrap">
@@ -184,7 +189,9 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </div>
         </div>
         {msg && <p className="error">{msg}</p>}
+        <ReasonLine visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         <OccupationLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
+        <FlagsLine patientId={patient.id} visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.reports)} />
         {history.data && <HeaderStrip patientId={patient.id} h={history.data} canClear={canEdit(me, SECTION.diagnosisRx)} onChanged={() => history.refetch()} />}
       </div>
       {eyeClinic ? (

@@ -56,7 +56,6 @@ export const CASE_PAPER: SectionLayout[] = [
     title: 'Visit and complaints',
     access: 'ACS-04',
     items: [
-      { field: 'VIS-01', kind: 'one' },
       {
         repeat: true,
         title: 'Complaints',

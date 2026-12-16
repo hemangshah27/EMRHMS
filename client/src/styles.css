@@ -358,3 +358,18 @@ button.vehicle.on { background: #e3f1f8; border-color: var(--accent); box-shadow
 .occ-line .occ-pick { margin-top: 0.4rem; max-width: 980px; }
 .family { flex-direction: row; flex-wrap: wrap; gap: 0.35rem; }
 .family-row.on { flex-basis: 100%; }
+
+/* reason for visit and attention flags */
+.reason-block { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.3rem 0 0.5rem; }
+.reason-pick { gap: 0.3rem; }
+.reason-pick .chip { font-size: 0.82rem; display: inline-flex; margin: 0; }
+.flags-line { margin-top: 0.25rem; font-size: 0.92rem; }
+.flag-chip { display: inline-flex; align-items: center; gap: 0.2rem; margin: 0 0.3rem 0.2rem 0; padding: 0.15rem 0.55rem; border-radius: 999px; border: 1px solid #f0b37a; background: #fff4e8; color: #8a3b00; font-size: 0.85rem; cursor: pointer; }
+.flag-chip.overdue { border-color: #e03131; background: #fff0f0; color: #a51111; }
+.flag-card { border: 1px solid var(--line); border-left: 4px solid #e8590c; border-radius: 6px; padding: 0.45rem 0.6rem; margin: 0.35rem 0; background: #fffdfb; }
+.flag-card.resolved { border-left-color: #2f9e44; background: #f7fcf8; }
+.flag-form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.35rem 0; }
+.flag-notes { margin: 0.25rem 0; padding-left: 1.1rem; font-size: 0.88rem; }
+.flag-actions { display: flex; flex-direction: column; gap: 0.25rem; }
+.overdue-row td:first-child { border-left: 3px solid #e03131; }
+.overdue-count { color: #c92a2a; font-size: 0.8rem; }

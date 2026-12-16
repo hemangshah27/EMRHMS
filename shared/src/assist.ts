@@ -37,7 +37,9 @@ export type AssistAction =
   | { kind: 'open-workup'; workup: string }
   | { kind: 'set-follow-up'; option: string }
   /** Add a line to the advice note (ADV-07). */
-  | { kind: 'add-advice'; text: string };
+  | { kind: 'add-advice'; text: string }
+  /** Raise an attention flag (ATN-xx) on the patient, for the recall list. */
+  | { kind: 'add-flag'; code: string; note?: string | null };
 
 export interface Suggestion {
   /** code, or code:eye, or code:extra; decisions are kept per key. */
@@ -70,6 +72,8 @@ export interface AssistContext {
   firstVisit: boolean;
   /** An earlier visit recorded IOP over 21 or a glaucoma diagnosis. */
   earlierRaisedIop: boolean;
+  /** Attention flags (ATN codes) open on the patient: their rules are not suggested again. */
+  openFlags?: string[];
 }
 
 /* ------------------------------------------------------------------ helpers */
@@ -633,6 +637,31 @@ export function evaluateAssist(f: VisitFacts, ctx: AssistContext): Suggestion[] 
     if (!h) continue;
     if (h.name === 'Glaucoma' && age != null && age >= 40) continue; // SA-27 covers it
     add('SA-69', { extra: h.name, detail: `${fam.text} in ${ordered(close).join(', ')}. Look for: ${h.check}.`, next: null });
+  }
+
+  /* ---------------- attention flags (user 16 Dec 2026): the doctor confirms, staff follow up */
+  const flagOpen = (c: string) => (ctx.openFlags ?? []).includes(c);
+  if (!flagOpen('ATN-01') && f.hasGlassesRx && !ctx.prev?.facts.hasGlassesRx && !any(['history'], /spectacle|glasses|\bspecs\b|\bpgp\b|contact lens/i)) {
+    const high = SIDES.filter((s) => {
+      const rx = f.eyes[s].rx;
+      return rx && (Math.abs(rx.sph ?? 0) >= 6 || Math.abs(rx.cyl ?? 0) >= 3);
+    });
+    if (high.length) {
+      const fmt = (s: EyeSide) => {
+        const rx = f.eyes[s].rx!;
+        return `${s} ${rx.sph != null ? fmtD(rx.sph) : 'plano'}${rx.cyl ? ` / ${fmtD(rx.cyl)}` : ''}`;
+      };
+      const note = `First glasses: ${high.map(fmt).join(', ')}`;
+      add('SA-70', { detail: `${note}; no earlier glasses on record.`, actions: [{ kind: 'add-flag', code: 'ATN-01', note }] });
+    }
+  }
+  if (!flagOpen('ATN-03') && hasDx(/cataract/i) && cataractSurgery.length) {
+    const note = `${dx(/cataract/i)[0]!.label}; ${cataractSurgery[0]!.text}`;
+    add('SA-71', { detail: note, actions: [{ kind: 'add-flag', code: 'ATN-03', note }] });
+  }
+  const fever = words(['complaint', 'history', 'diagnosis'], /fever|pyrexia|febrile/i);
+  if (!flagOpen('ATN-08') && fever.length) {
+    add('SA-72', { level: 'info', detail: fever[0]!.text, actions: [{ kind: 'add-flag', code: 'ATN-08', note: fever[0]!.text }] });
   }
 
   return out.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);

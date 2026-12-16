@@ -47,7 +47,7 @@ function findLayout(key: string) {
 export async function createVisit(
   db: DbOrTx,
   req: FastifyRequest,
-  v: { patientId: string; reason?: string | null; mode?: string | null; doctorId?: string | null; appointmentId?: string | null },
+  v: { patientId: string; reason?: string | null; reasons?: string[] | null; mode?: string | null; doctorId?: string | null; appointmentId?: string | null },
 ) {
   const me = req.user!;
   const [p] = await db.select({ id: patient.id, cancelledAt: patient.cancelledAt }).from(patient).where(and(eq(patient.id, v.patientId), eq(patient.organisationId, me.organisationId)));
@@ -67,7 +67,9 @@ export async function createVisit(
       patientId: v.patientId,
       visitDate: date,
       queueNo,
-      reason: v.reason ?? null,
+      reason: v.reasons?.[0] ?? v.reason ?? null,
+      reasons: v.reasons?.length ? [...new Set(v.reasons)].join(',') : (v.reason ?? null),
+      ...(v.reasons?.length || v.reason ? { reasonBy: me.id, reasonAt: new Date() } : {}),
       mode: v.mode ?? (v.appointmentId ? 'VIS-10-002' : 'VIS-10-001'),
       status: VISIT_STATUS.waiting,
       // with one doctor in the clinic, the visit is theirs without anyone picking the name

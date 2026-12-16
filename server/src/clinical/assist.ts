@@ -19,6 +19,7 @@ import { HttpError } from '../http.js';
 import type { DbOrTx } from '../db/index.js';
 import { assistDecision, masterOption, observation, patient, visit } from '../db/schema.js';
 import { enabledModules } from '../routes/lists.js';
+import { openFlagCodes } from '../routes/flags.js';
 import { labelsOf, ruleTexts } from './masters.js';
 
 type VisitRow = typeof visit.$inferSelect;
@@ -93,7 +94,7 @@ export async function assistForVisit(db: DbOrTx, visitId: string, orgId: string)
   );
 
   const { texts, redFlags } = await ruleTexts(db, modules);
-  const list = evaluateAssist(facts, { texts, redFlags, prev, date: v.visitDate, firstVisit: earlier.length === 0, earlierRaisedIop });
+  const list = evaluateAssist(facts, { texts, redFlags, prev, date: v.visitDate, firstVisit: earlier.length === 0, earlierRaisedIop, openFlags: await openFlagCodes(db, v.patientId) });
 
   // diagnosis words -> the DX-01 option to add
   const want = [...new Set(list.flatMap((s) => s.actions.filter((a) => a.kind === 'add-diagnosis').map((a) => (a as { label: string }).label)))];

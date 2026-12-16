@@ -43,6 +43,13 @@
       "when": 1797610000000,
       "tag": "0005_occupation",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797620000000,
+      "tag": "0006_reasons_and_flags",
+      "breakpoints": true
     }
   ]
 }

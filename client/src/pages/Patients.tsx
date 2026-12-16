@@ -7,6 +7,7 @@ import { canEdit, canView } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists } from '../lists';
 import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
+import { FlagsLine, ReasonPicker, reasonText } from '../clinical/Flags';
 
 export type Patient = {
   id: string;
@@ -266,7 +267,7 @@ export function NewPatientPage() {
   const [f, setF] = useState<Form>(() => ({ ...toForm(), name: sp.get('name') ?? '', mobile: sp.get('mobile') ?? '' }));
   const [consent, setConsent] = useState(false);
   const [queue, setQueue] = useState(true);
-  const [reason, setReason] = useState('');
+  const [reasons, setReasons] = useState<string[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [err, setErr] = useState('');
   const [side, flipSide] = useFormSide();
@@ -281,7 +282,7 @@ export function NewPatientPage() {
           patient: toInput(f),
           consent,
           allowDuplicate,
-          startVisit: queue && !appointmentId ? { reason: reason || null, doctorId: doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : null) } : null,
+          startVisit: queue && !appointmentId ? { reasons, doctorId: doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : null) } : null,
         },
       });
       if (appointmentId) {
@@ -324,14 +325,6 @@ export function NewPatientPage() {
         </label>
         {queue && (
           <>
-            <select value={reason} onChange={(e) => setReason(e.target.value)}>
-              <option value="">{t('reason')}…</option>
-              {lists.data?.visitReasons.map((o) => (
-                <option key={o.code} value={o.code}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
             <select value={doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : '')} onChange={(e) => setDoctorId(e.target.value)}>
               <option value="">{t('doctor')}…</option>
               {lists.data?.doctors.map((d) => (
@@ -343,6 +336,12 @@ export function NewPatientPage() {
           </>
         )}
       </div>
+      {queue && !appointmentId && (
+        <div className="reason-block">
+          <span className="muted small">{t('reason')} (tick all that apply; the optometrist or doctor can change it later)</span>
+          <ReasonPicker value={reasons} onChange={setReasons} />
+        </div>
+      )}
       {dups && (
         <div className="banner">
           <strong>This patient may already be registered:</strong>
@@ -444,7 +443,7 @@ function UpcomingAppointments() {
 
 type Detail = {
   patient: Patient;
-  visits: { id: string; visitDate: string; queueNo: number; status: string; reason: string | null }[];
+  visits: { id: string; visitDate: string; queueNo: number; status: string; reason: string | null; reasons?: string | null }[];
   bills: { id: string; billNo: string; billDate: string; totalPaise: number; paidPaise: number; status: string }[];
 };
 
@@ -504,6 +503,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
               Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
             </div>
             <OccupationLine patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
+            <FlagsLine patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.reports)} />
           </div>
           <div className="row">
             <button onClick={() => nav(`/patients/${p.id}/history`)}>History and trends</button>
@@ -534,7 +534,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
                 <tr key={v.id} className="click" onClick={() => nav(`/visits/${v.id}`)}>
                   <td>{v.visitDate}</td>
                   <td>#{v.queueNo}</td>
-                  <td>{labelOf(v.reason)}</td>
+                  <td>{v.reasons ? reasonText(v.reasons.split(','), lists.data?.visitReasons) : labelOf(v.reason)}</td>
                   <td>{labelOf(v.status)}</td>
                 </tr>
               ))}

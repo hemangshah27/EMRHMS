@@ -70,7 +70,7 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
   }
   const ids = visits.map((x) => x.v.id);
   const obs = ids.length ? await db.select().from(observation).where(and(inArray(observation.visitId, ids), isNull(observation.cancelledAt))).orderBy(asc(observation.position), asc(observation.performedAt)) : [];
-  const labels = await labelsOf(db, [...obs.map((o) => o.valueCode ?? ''), ...visits.map((x) => x.v.reason ?? ''), ...visits.map((x) => x.v.mode)]);
+  const labels = await labelsOf(db, [...obs.map((o) => o.valueCode ?? ''), ...visits.flatMap((x) => (x.v.reasons ?? x.v.reason ?? '').split(',')), ...visits.map((x) => x.v.mode)]);
   const lab = (c: string | null | undefined) => (c ? (labels.get(c) ?? c) : '');
   const items = new Map((await workupDefs(db)).flatMap((w) => w.items.map((i) => [i.code, i.text] as const)));
   const bills = ids.length ? await db.select({ visitId: bill.visitId, total: bill.totalPaise, status: bill.status }).from(bill).where(inArray(bill.visitId, ids)) : [];
@@ -110,7 +110,7 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
       id: v.id,
       date: v.visitDate,
       mode: lab(v.mode),
-      reason: v.reason ? lab(v.reason) : null,
+      reason: v.reasons ? v.reasons.split(',').map(lab).join(', ') : v.reason ? lab(v.reason) : null,
       status: lab(v.status),
       doctor,
       complaints: words('VIS-02'),

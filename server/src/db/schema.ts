@@ -381,8 +381,12 @@ export const visit = pgTable(
     visitDate: text('visit_date').notNull(),
     /** Token / queue number for the day, per branch. */
     queueNo: integer('queue_no').notNull(),
-    /** VIS-01 reason for visit */
+    /** VIS-01 reason for visit (the first of `reasons`) */
     reason: text('reason'),
+    /** All reasons for visit, comma-separated VIS-01 codes; one shared value for every screen (M3). */
+    reasons: text('reasons'),
+    reasonBy: uuid('reason_by'),
+    reasonAt: timestamp('reason_at', { withTimezone: true }),
     /** VIS-10 visit mode */
     mode: text('mode').notNull().default('VIS-10-001'),
     /** VIS-11 visit status (queue) */
@@ -578,3 +582,50 @@ export const headerNote = pgTable(
   },
   (t) => [index('header_note_patient_idx').on(t.patientId)],
 );
+
+/* ------------------------------------------------------------------ attention flags (M3) */
+
+/**
+ * A patient to remember: first-time high refraction, proposed LASIK or cataract surgery, fever to
+ * recall ... (masters CORE "Attention flags", ATN codes). Open until resolved; staff add follow-up
+ * remarks with their name and date.
+ */
+export const patientFlag = pgTable(
+  'patient_flag',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    visitId: uuid('visit_id').references(() => visit.id),
+    flagCode: text('flag_code').notNull(),
+    note: text('note'),
+    /** open or resolved */
+    status: text('status').notNull().default('open'),
+    /** Date to call the patient back, yyyy-mm-dd. */
+    dueDate: text('due_date'),
+    raisedBy: uuid('raised_by').notNull(),
+    raisedByName: text('raised_by_name').notNull(),
+    raisedAt: timestamp('raised_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedBy: uuid('resolved_by'),
+    resolvedByName: text('resolved_by_name'),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolution: text('resolution'),
+  },
+  (t) => [index('patient_flag_patient_idx').on(t.patientId), index('patient_flag_status_idx').on(t.status, t.flagCode)],
+);
+
+/** Follow-up remarks on a flag (called, no answer, booked ...), append-only. */
+export const patientFlagNote = pgTable('patient_flag_note', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  flagId: uuid('flag_id')
+    .notNull()
+    .references(() => patientFlag.id),
+  /** FUP-xx outcome */
+  outcome: text('outcome'),
+  note: text('note'),
+  byId: uuid('by_id').notNull(),
+  byName: text('by_name').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+});
