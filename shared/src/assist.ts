@@ -10,7 +10,7 @@
  * to confirm or dismiss it (FC-36: a suspected diagnosis is never coded as confirmed).
  */
 import { fmtD } from './eyeexam.js';
-import { DX_FINAL, DX_RULE_OUT, SIDES, betterEye, type BagItem, type EyeSide, type VisitFacts } from './facts.js';
+import { DX_FINAL, FIRST_DEGREE, DX_RULE_OUT, SIDES, betterEye, type BagItem, type EyeSide, type VisitFacts } from './facts.js';
 
 /** Words of a rule from the masters. */
 export interface RuleText {
@@ -35,7 +35,9 @@ export type AssistAction =
   /** Put the near addition into the final glasses Rx row. */
   | { kind: 'set-add'; values: Partial<Record<EyeSide, number>> }
   | { kind: 'open-workup'; workup: string }
-  | { kind: 'set-follow-up'; option: string };
+  | { kind: 'set-follow-up'; option: string }
+  /** Add a line to the advice note (ADV-07). */
+  | { kind: 'add-advice'; text: string };
 
 export interface Suggestion {
   /** code, or code:eye, or code:extra; decisions are kept per key. */
@@ -596,10 +598,72 @@ export function evaluateAssist(f: VisitFacts, ctx: AssistContext): Suggestion[] 
     }
   }
 
+  /* ---------------- family (M3, user 16 Dec 2026) */
+  const REL_ORDER = ['F', 'M', 'Bro', 'Sis', 'Sib', 'S', 'D'];
+  const ordered = (list: string[]) => [...new Set(list)].sort((a, b) => (REL_ORDER.indexOf(a) + 99) % 99 - (REL_ORDER.indexOf(b) + 99) % 99);
+  const recorded = ordered(f.family.flatMap((x) => x.relatives));
+  const named = (want: string[], skip: string[] = []) => {
+    const have = recorded.filter((r) => want.includes(r) && !skip.includes(r));
+    return have.length ? ` Relatives named in family history: ${have.join(', ')}.` : '';
+  };
+  for (const h of HEREDITARY) {
+    const hit = dx(h.re);
+    if (!hit.length || (h.childOnly && !child)) continue;
+    const who = h.who;
+    const sameIn = ordered(f.family.filter((x) => h.re.test(x.text) || (h.name === 'Myopia' && /refract/i.test(x.text))).flatMap((x) => x.relatives));
+    add('SA-67', {
+      extra: h.name,
+      detail: `${hit[0]!.label}: ${h.why}.${sameIn.length ? ` Family history of the same: ${sameIn.join(', ')}.` : ''}${named(h.short, sameIn).replace('Relatives named', 'Other relatives named')}`,
+      actions: [{ kind: 'add-advice', text: `Family eye check advised for ${who} (${h.name.toLowerCase()} can run in families).` }],
+    });
+  }
+  const sugarBp = words(['history', 'diagnosis'], /diabet|\bdm\b|hypertens|blood pressure|\bhtn\b/i);
+  if (sugarBp.length && (age == null || age >= 18)) {
+    const what = sugarBp.some((b) => /diabet|\bdm\b/i.test(b.text)) && sugarBp.some((b) => /hypertens|blood pressure|\bhtn\b/i.test(b.text)) ? 'blood sugar and BP' : sugarBp.some((b) => /diabet|\bdm\b/i.test(b.text)) ? 'blood sugar' : 'BP';
+    add('SA-68', {
+      level: 'info',
+      detail: `${sugarBp[0]!.text}.${named(['F', 'M', 'Bro', 'Sis', 'Sib', 'S', 'D'])}`,
+      actions: [{ kind: 'add-advice', text: `Yearly ${what} check advised for parents, brothers, sisters and grown-up children.` }],
+    });
+  }
+  for (const fam of f.family) {
+    const close = fam.relatives.filter((r) => FIRST_DEGREE.has(r));
+    if (!close.length) continue;
+    const h = FAMILY_SCREEN.find((x) => x.re.test(fam.text));
+    if (!h) continue;
+    if (h.name === 'Glaucoma' && age != null && age >= 40) continue; // SA-27 covers it
+    add('SA-69', { extra: h.name, detail: `${fam.text} in ${ordered(close).join(', ')}. Look for: ${h.check}.`, next: null });
+  }
+
   return out.sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
 }
 
 const LEVEL_ORDER: Record<AssistLevel, number> = { urgent: 0, require: 1, suggest: 2, info: 3 };
+
+/** Diagnoses that run in families (SA-67): who to check, short forms of those relatives. */
+const HEREDITARY: { name: string; re: RegExp; why: string; who: string; short: string[]; childOnly?: boolean }[] = [
+  { name: 'Retinoblastoma', re: /retinoblastoma/i, why: 'can be inherited; siblings and children need early, repeated fundus checks', who: 'brothers, sisters and children (urgent), with genetic counselling', short: ['Bro', 'Sis', 'Sib', 'S', 'D'] },
+  { name: 'Glaucoma', re: /glaucoma(?!.*(secondary|traumatic|steroid|lens|neovascular|uveitic))|ocular hypertension|\bpoag\b|\bpacg?\b|angle closure/i, why: 'brothers, sisters and children have several times the risk', who: 'brothers, sisters and children over 35, and parents', short: ['Bro', 'Sis', 'Sib', 'S', 'D', 'F', 'M'] },
+  { name: 'Keratoconus', re: /keratoconus|ectasia/i, why: 'close relatives have a higher chance', who: 'brothers, sisters and children (topography)', short: ['Bro', 'Sis', 'Sib', 'S', 'D'] },
+  { name: 'Retinal dystrophy', re: /retinitis pigmentosa|\brp\b|retinal dystroph|macular dystroph|stargardt|cone.?rod|best disease|choroideremia/i, why: 'inherited retinal disease', who: 'brothers, sisters, children and parents, with genetic counselling', short: ['Bro', 'Sis', 'Sib', 'S', 'D', 'F', 'M'] },
+  { name: 'Congenital cataract or glaucoma', re: /congenital (cataract|glaucoma)|developmental cataract|buphthalmos|infantile glaucoma/i, why: 'can be inherited', who: 'brothers, sisters and future children (early red reflex check), with genetic counselling', short: ['Bro', 'Sis', 'Sib', 'S', 'D'] },
+  { name: 'Myopia', re: /myopi/i, why: 'children of myopic parents and their siblings become myopic more often', who: 'brothers, sisters and children (yearly vision check)', short: ['Bro', 'Sis', 'Sib', 'S', 'D'], childOnly: true },
+  { name: 'High myopia', re: /high myopi|pathological myopi|degenerative myopi/i, why: 'runs in families', who: 'children and brothers, sisters (yearly vision check)', short: ['Bro', 'Sis', 'Sib', 'S', 'D'] },
+  { name: 'Squint or amblyopia', re: /squint|strabism|esotrop|exotrop|amblyopi|lazy eye/i, why: 'younger brothers and sisters are at higher risk', who: 'younger brothers and sisters (eye check before age 5)', short: ['Bro', 'Sis', 'Sib'] },
+  { name: 'Colour vision defect', re: /colou?r (vision|blind)|daltonism|protan|deutan/i, why: 'passed through the mother to sons', who: 'brothers and sons (colour vision test)', short: ['Bro', 'S'] },
+];
+
+/** Family history of an eye disease in a close relative (SA-69): what to look for in this patient. */
+const FAMILY_SCREEN: { name: string; re: RegExp; check: string }[] = [
+  { name: 'Glaucoma', re: /glaucoma/i, check: 'IOP, disc and RNFL, gonioscopy; field if suspicious' },
+  { name: 'Keratoconus', re: /keratoconus/i, check: 'K readings, topography, irregular astigmatism' },
+  { name: 'Retinal detachment', re: /retinal detachment/i, check: 'dilated peripheral retina for lattice, holes' },
+  { name: 'High refractive error', re: /refr?a?ct|myopi/i, check: 'cycloplegic refraction; axial length in children' },
+  { name: 'Night blindness', re: /night blind/i, check: 'fundus for pigment, fields; ERG if suspicious' },
+  { name: 'Colour blindness', re: /colou?r blind/i, check: 'colour vision test (Ishihara)' },
+  { name: 'Squint', re: /squint/i, check: 'cover test, cycloplegic refraction, vision each eye' },
+  { name: 'Early cataract', re: /cataract/i, check: 'lens exam with dilated pupil' },
+];
 
 /** Finding words that usually go with a diagnosis (SA-63). */
 const FINDING_DX: [RegExp, string][] = [

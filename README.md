@@ -12,7 +12,7 @@ at **milestone M3: eye clinical assist** (M0 foundations, M1 core platform and M
 | Part | What it does |
 | --- | --- |
 | **Masters** | Reads `module-index.xlsx` and the 13 module workbooks in `masters/source/`, checks them, and loads every list into the database. Codes are stored exactly as written and never change. |
-| **M0 gate** | Confirms that every one of the 25,909 codes in the module index's Code map is in its module file and sheet, that no module file has a code the index does not know, and that the database holds exactly what was checked. |
+| **M0 gate** | Confirms that every one of the 25,949 codes in the module index's Code map is in its module file and sheet, that no module file has a code the index does not know, and that the database holds exactly what was checked. |
 | **Users and tick-box access** | Each person has a login. An admin ticks View and Edit per section (registration, vision and refraction, billing, reports, settings ...). Templates (Receptionist, Optometrist, Doctor, Billing, Admin) fill the grid in one click. The server checks the tick boxes on every request. |
 | **Activity log** | Every sign-in, failed sign-in, change and backup is recorded with who, when, which PC, and before/after values. The database itself refuses to edit or delete log entries, and each entry is chained to the previous one by a hash, so tampering is detectable ("Check the log has not been changed"). |
 | **Encrypted backups** | Nightly backup (the first of each month is kept as the monthly archive), AES-256-GCM encrypted, copied to a USB drive folder when it is plugged in, old files pruned, and a monthly automatic "does it open" check. A recovery key is printed at setup; with it a backup opens on a new PC, and without it nobody can open one. |
@@ -55,6 +55,9 @@ See [docs/m2-eye-examination.md](docs/m2-eye-examination.md) for details.
 | **Header strip** | Active diagnoses with grade, abnormal values in red with date and change, pending items and alerts, carried from earlier visits; "+N more" opens the full list; a flag can be cleared with a note. |
 | **History and trends** | Visit list, two case papers side by side, trend table and graph (normal band), grade change over a chosen period with myopia D/year, treatment timeline. |
 | **Masters** | ICD-10 eye list now in OPH masters (ICD-, ICDW- codes); option groups (OGR) and vitals value ranges in CORE. |
+| **History** | Past history as a short grouped tick list (CORE "Quick picks", QPK), the rest searched, "+ add to tick list" pins an item for the clinic. Family history: tick a condition, then who has it (F, M, Bro, Sis, Sib, S, D). |
+| **Family check-up advice** | SA-67 (inherited eye diagnosis), SA-68 (diabetes / BP), SA-69 (close relative has an eye disease): one click adds the advice line. |
+| **Occupation** | Several allowed (CORE list OCC, clinic's own OCC-Lxx); Driver opens what they drive (OCV: bike, car, bus, train, aircraft, ship). Same value at reception and on every visit screen, with who set it. Report "Patients by occupation" with period, diagnosis filter and CSV export. |
 | **Smaller fixes** | Sole doctor picked by default; compact registration form with upcoming appointments; grouped modifiers (severity / grade / course / location); vitals hover range and mouse-wheel steps. |
 
 See [docs/m3-eye-clinical-assist.md](docs/m3-eye-clinical-assist.md) for details.
@@ -87,7 +90,7 @@ You need **Node.js 22 LTS** and **PostgreSQL 16** (on Windows, the EDB installer
    Edit `server/.env`: set `DATABASE_URL` to the database above, and `AVC_PG_BIN` to PostgreSQL's `bin` folder.
 3. Check the masters, then build and start:
    ```bash
-   npm run masters:check      # prints "GATE PASSED: 25909 codes match the module index."
+   npm run masters:check      # prints "GATE PASSED: 25949 codes match the module index."
    npm run build              # builds the browser app
    npm start                  # creates the tables, loads the masters, serves on port 8080
    ```

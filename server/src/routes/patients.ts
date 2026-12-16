@@ -25,6 +25,7 @@ function patientValues(p: PatientInputT) {
     referralType: p.referralType ?? null,
     referredBy: p.referredBy ?? null,
     payerType: p.payerType ?? null,
+    occupation: p.occupation?.length ? p.occupation.join(',') : null,
     allergies: p.allergies ?? null,
     oldId: p.oldId ?? null,
     printLanguage: p.printLanguage,
@@ -104,6 +105,7 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
           consentAt: new Date(),
           consentBy: me.id,
           createdBy: me.id,
+          ...(values.occupation ? { occupationBy: me.id, occupationAt: new Date() } : {}),
         })
         .returning();
       await logActivity(tx, actorOf(req), { action: 'patient.create', entity: 'patient', entityId: p!.id, section: SECTION.registration, after: p });
@@ -122,7 +124,8 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
       const values = patientValues(input);
       // Keep the exact birth date if only the age box was re-sent unchanged.
       if (!input.dob && before.dob && before.dobEstimated && input.ageYears != null) values.dob = before.dob;
-      const [after] = await tx.update(patient).set({ ...values, updatedAt: new Date() }).where(eq(patient.id, before.id)).returning();
+      const occ = values.occupation !== before.occupation ? { occupationBy: me.id, occupationAt: new Date() } : {};
+      const [after] = await tx.update(patient).set({ ...values, ...occ, updatedAt: new Date() }).where(eq(patient.id, before.id)).returning();
       await logActivity(tx, actorOf(req), { action: 'patient.update', entity: 'patient', entityId: before.id, section: SECTION.registration, before, after });
       return { patient: after };
     });

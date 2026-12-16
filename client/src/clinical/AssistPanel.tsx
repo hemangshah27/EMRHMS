@@ -27,6 +27,8 @@ function actionLabel(a: AssistAction, workups: WorkupDef[]): string {
       return `Open workup: ${workups.find((w) => w.code === a.workup)?.diagnosis ?? a.workup}`;
     case 'set-follow-up':
       return `Set follow-up: ${labelOf(a.option)}`;
+    case 'add-advice':
+      return `Add to advice: “${a.text.length > 60 ? `${a.text.slice(0, 57)}…` : a.text}”`;
   }
 }
 

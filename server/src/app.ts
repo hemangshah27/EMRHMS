@@ -21,6 +21,7 @@ import { appointmentRoutes } from './routes/appointments.js';
 import { billingRoutes } from './routes/billing.js';
 import { settingsRoutes } from './routes/settings.js';
 import { clinicalRoutes } from './routes/clinical.js';
+import { registryRoutes } from './routes/registry.js';
 
 export interface AppContext {
   db: Db;
@@ -75,6 +76,7 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   billingRoutes(app, ctx);
   settingsRoutes(app, ctx);
   clinicalRoutes(app, ctx);
+  registryRoutes(app, ctx);
 
   // In production the server also serves the built browser app.
   if (existsSync(ctx.config.clientDistDir)) {

@@ -38,6 +38,8 @@ export interface RepeatGroup {
   repeat: true;
   title: string;
   parts: FieldUse[];
+  /** 'family': a tick list of conditions, each ticked one opens relation chips (F, M, Bro ...) (M3). */
+  display?: 'family';
 }
 
 export interface SectionLayout {
@@ -81,8 +83,15 @@ export const CASE_PAPER: SectionLayout[] = [
     access: 'ACS-04',
     items: [
       { field: 'HX-02', kind: 'many' },
-      { field: 'HX-03', kind: 'many' },
-      { field: 'HX-04', kind: 'many' },
+      {
+        repeat: true,
+        title: 'Family history',
+        display: 'family',
+        parts: [
+          { field: 'HX-03', kind: 'one', label: 'Family history' },
+          { field: 'HX-04', kind: 'many', label: 'Who' },
+        ],
+      },
       { field: 'HX-05', kind: 'many' },
       { field: 'HX-08', kind: 'text-per-option' },
     ],

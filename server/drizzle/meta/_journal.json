@@ -36,6 +36,13 @@
       "when": 1797600000000,
       "tag": "0004_clinical_assist",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797610000000,
+      "tag": "0005_occupation",
+      "breakpoints": true
     }
   ]
 }

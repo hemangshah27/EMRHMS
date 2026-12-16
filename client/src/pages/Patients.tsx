@@ -6,6 +6,7 @@ import { ApiError, api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
 
 export type Patient = {
   id: string;
@@ -24,6 +25,9 @@ export type Patient = {
   referralType: string | null;
   referredBy: string | null;
   payerType: string | null;
+  occupation?: string | null;
+  occupationBy?: string | null;
+  occupationAt?: string | null;
   allergies: string | null;
   printLanguage: 'en' | 'hi' | 'gu';
   consentAt: string | null;
@@ -97,6 +101,7 @@ type Form = {
   referralType: string;
   referredBy: string;
   payerType: string;
+  occupation: string[];
   allergies: string;
   oldId: string;
   printLanguage: string;
@@ -117,6 +122,7 @@ function toForm(p?: Patient): Form {
     referralType: p?.referralType ?? '',
     referredBy: p?.referredBy ?? '',
     payerType: p?.payerType ?? 'PAY-01',
+    occupation: p?.occupation ? p.occupation.split(',') : [],
     allergies: p?.allergies ?? '',
     oldId: p?.oldId ?? '',
     printLanguage: p?.printLanguage ?? 'en',
@@ -139,13 +145,14 @@ function toInput(f: Form) {
     referralType: n(f.referralType),
     referredBy: n(f.referredBy),
     payerType: n(f.payerType),
+    occupation: f.occupation,
     allergies: n(f.allergies),
     oldId: n(f.oldId),
     printLanguage: f.printLanguage,
   };
 }
 
-function PatientFields({ f, set, compact }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean }) {
+function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void }) {
   const lists = useCoreLists();
   return (
     <div className={`form-grid ${compact ? 'compact' : ''}`}>
@@ -232,6 +239,10 @@ function PatientFields({ f, set, compact }: { f: Form; set: (k: keyof Form) => (
           <option value="gu">ગુજરાતી</option>
         </select>
       </label>
+      <div className="span2 occ-field">
+        <span className="field-label">Occupation (several allowed)</span>
+        <OccupationPicker value={f.occupation} onChange={(codes) => setOcc?.(codes)} />
+      </div>
       <label className="span2">
         Allergies
         <input value={f.allergies} onChange={set('allergies')} />
@@ -303,7 +314,7 @@ export function NewPatientPage() {
           ⇄ move form {side === 'form-left' ? 'right' : 'left'}
         </button>
       </div>
-      <PatientFields f={f} set={set} compact />
+      <PatientFields f={f} set={set} compact setOcc={(codes) => setF({ ...f, occupation: codes })} />
       <label className="check">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}
       </label>
@@ -465,6 +476,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
       setEdit(null);
       setMsg(t('saved'));
       void d.refetch();
+      void qc.invalidateQueries({ queryKey: ['occupation', p.id] });
     } catch (e) {
       setMsg(errorText(e));
     }
@@ -491,6 +503,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
             <div className="muted">
               Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
             </div>
+            <OccupationLine patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
           </div>
           <div className="row">
             <button onClick={() => nav(`/patients/${p.id}/history`)}>History and trends</button>
@@ -502,7 +515,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
         {msg && <p className="muted">{msg}</p>}
         {edit && (
           <div>
-            <PatientFields f={edit} set={set} />
+            <PatientFields f={edit} set={set} setOcc={(codes) => setEdit({ ...edit, occupation: codes })} />
             <div className="row">
               <button className="primary" onClick={saveEdit}>
                 {t('save')}

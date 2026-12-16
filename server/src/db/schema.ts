@@ -317,6 +317,11 @@ export const patient = pgTable(
     referredBy: text('referred_by'),
     /** PAY-xx payer type */
     payerType: text('payer_type'),
+    /** Occupations, comma separated: OCC-xx (CORE list), the clinic's own OCC-Lxx, OCV-xx for what a driver drives (M3) */
+    occupation: text('occupation'),
+    /** Who last set the occupation (reception, optometrist, doctor ...) and when. */
+    occupationBy: uuid('occupation_by'),
+    occupationAt: timestamp('occupation_at', { withTimezone: true }),
     allergies: text('allergies'),
     /** General consent at registration (CF-GEN-01). */
     consentForm: text('consent_form'),

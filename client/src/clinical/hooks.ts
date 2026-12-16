@@ -84,6 +84,15 @@ export async function applyAction(visitId: string, observations: Obs[], a: Assis
       await putSection('ADV', [next, ...e.slice(1)]);
       return;
     }
+    case 'add-advice': {
+      const e = entriesOf('ADV');
+      const main = e[0] ?? { entryId: null, values: [] };
+      const note = main.values.find((v) => v.field === 'ADV-07')?.text ?? '';
+      if (note.includes(a.text)) return;
+      const next = { ...main, values: [...main.values.filter((v) => v.field !== 'ADV-07'), { field: 'ADV-07', text: note ? `${note}\n${a.text}` : a.text }] };
+      await putSection('ADV', [next, ...e.slice(1)]);
+      return;
+    }
     case 'open-workup':
       return;
   }

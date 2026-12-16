@@ -5,6 +5,8 @@ import { EYES, EYE_SECTIONS, SECTION, VISIT_STATUS, ageOn, isRepeat, type FieldU
 import { useAssist, useHistory, useIcd10, useWorkupLists } from '../clinical/hooks';
 import { AssistPanel } from '../clinical/AssistPanel';
 import { HeaderStrip } from '../clinical/HeaderStrip';
+import { OccupationLine } from '../clinical/Occupation';
+import { FamilyEditor, QuickTickPick, useQuickPicks, type QuickGroup } from '../clinical/HistoryPick';
 import { WorkupsCard } from '../clinical/Workups';
 import { ClinicalContext, GradePick } from '../clinical/GradePick';
 import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
@@ -22,7 +24,7 @@ import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type O
 import { ageSex, type Patient } from './Patients';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
-const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]> }>({ groups: [], ranges: {} });
+const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean }>({ groups: [], ranges: {}, quick: [], canPin: false });
 
 export type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
 type Entry = { entryId: string | null; group: number | 'main'; values: Val[] };
@@ -79,6 +81,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const assist = useAssist(id);
   const history = useHistory(d.data?.patient.id, id);
   const wl = useWorkupLists();
+  const quick = useQuickPicks();
   const refresh = () => {
     void d.refetch();
     void assist.refetch();
@@ -138,7 +141,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const done = new Set(d.data.sections.map((s) => s.section));
 
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
-  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {} };
+  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination) };
   const panel = assist.data ? (
     <AssistPanel visitId={visit.id} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
   ) : null;
@@ -181,6 +184,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </div>
         </div>
         {msg && <p className="error">{msg}</p>}
+        <OccupationLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         {history.data && <HeaderStrip patientId={patient.id} h={history.data} canClear={canEdit(me, SECTION.diagnosisRx)} onChanged={() => history.refetch()} />}
       </div>
       {eyeClinic ? (
@@ -305,7 +309,20 @@ function SectionEditor(props: {
         </span>
       </div>
       {layout.items.map((item, n) =>
-        isRepeat(item) ? (
+        isRepeat(item) && item.display === 'family' ? (
+          <div className="field-row" key={n}>
+            <div className="field-label">{item.title}</div>
+            <FamilyCard
+              rows={entries.map((e, i) => ({ values: e.values, i, group: e.group })).filter((x) => x.group === n)}
+              conditions={opts('HX-03')}
+              relatives={opts('HX-04')}
+              editable={editable}
+              onChange={update}
+              onAdd={(values) => (setEntries([...entries, { entryId: null, group: n, values }]), setDirty(true))}
+              onRemove={(i) => (setEntries(entries.filter((_, j) => j !== i)), setDirty(true))}
+            />
+          </div>
+        ) : isRepeat(item) ? (
           <RepeatEditor
             key={n}
             group={item}
@@ -388,8 +405,13 @@ function RepeatEditor(props: {
 }
 
 /** One field inside an entry. Reads and writes only that field's values in the entry. */
+function FamilyCard(props: Omit<Parameters<typeof FamilyEditor>[0], 'order'>) {
+  const { quick } = useContext(CaseLists);
+  return <FamilyEditor {...props} order={quick.filter((g) => g.field === 'HX-03').flatMap((g) => g.options)} />;
+}
+
 export function FieldInput({ use, values, opts, editable, onChange, compact }: { use: FieldUse; values: Val[]; opts: Opt[]; editable: boolean; onChange: (v: Val[]) => void; compact?: boolean }) {
-  const { groups, ranges } = useContext(CaseLists);
+  const { groups, ranges, quick, canPin } = useContext(CaseLists);
   const isGrade = use.kind === 'grade';
   const mine = values.filter((v) => (isGrade ? /^GR-\d+$/.test(v.field) : v.field === use.field));
   const others = values.filter((v) => !(isGrade ? /^GR-\d+$/.test(v.field) : v.field === use.field));
@@ -433,6 +455,9 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
       );
     case 'many': {
       const on = new Set(mine.map((v) => v.code));
+      const short = quick.filter((g) => g.field === use.field);
+      if (!compact && short.length)
+        return <QuickTickPick field={use.field} opts={opts} groups={short} picked={mine.map((v) => v.code!).filter(Boolean)} editable={editable} canPin={canPin} onChange={(codes) => put(codes.map((c) => ({ field: use.field, code: c, eye })))} />;
       if (compact) {
         // Inside a table row a long tick list is too tall: show the picked items and a "+ add" list.
         return (

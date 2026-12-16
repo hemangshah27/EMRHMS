@@ -51,3 +51,18 @@ Only users with the diagnosis tick box (ACS-05 edit) can answer.
 - Only one doctor in the clinic: picked by default for visits and appointments.
 - Registration: compact form on one side (switchable), upcoming appointments beside it
   (next 30 days, or 7 if more than 50).
+
+## History, family and occupation (added on request)
+
+- Past history (HX-02) and family history (HX-03) show the short lists in CORE "Quick picks" (QPK).
+  Pins for the clinic are kept in setting `quick-pins` (`POST /api/lists/quick-pin`).
+- Family history is one entry per condition: HX-03 condition + HX-04 relatives. New HX-04 options
+  HX-04-006..011 (Father (F) ... Daughter (D)); the short form is the text in brackets.
+- SA-67 / SA-68 / SA-69 wording in masters (OPH, CORE); triggers in `shared/src/assist.ts`
+  (HEREDITARY, FAMILY_SCREEN). Their action adds a line to the advice note (ADV-07).
+- Occupation: `patient.occupation` holds comma-separated codes (OCC-xx, OCC-Lxx, OCV-xx) with
+  `occupation_by` / `occupation_at`. `GET/PUT /api/patients/:id/occupation` (registration,
+  vision, examination or diagnosis edit access). Clinic's own occupations: setting
+  `occupations-local`, `POST /api/lists/occupations`. Report: `GET /api/reports/occupation`.
+- Lifestyle text boxes "Occupation" (HX-08-001) and "Driver" (HX-08-006) are retired in favour of
+  the coded field.

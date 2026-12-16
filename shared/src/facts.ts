@@ -85,6 +85,8 @@ export interface VisitFacts {
   workupTicks: { workup: string; item: string; eye: string | null }[];
   /** Workup items the doctor added in words. */
   workupAdded: { workup: string; text: string }[];
+  /** Family history (HX-03) with the relatives ticked for it (HX-04 short forms: F, M, Bro, Sis, Sib, S, D ...). */
+  family: { code: string | null; text: string; relatives: string[] }[];
 }
 
 /** Diagnosis status "Rule out" (DX-02-003): not counted as a diagnosis the patient has. */
@@ -128,7 +130,6 @@ const BAG_SOURCE: Record<string, BagItem['source']> = {
   'HX-01': 'history',
   'HX-02': 'history',
   'HX-03': 'family',
-  'HX-04': 'history',
   'HX-05': 'history',
   'HX-06': 'history',
   'HX-07': 'history',
@@ -252,7 +253,15 @@ export function buildFacts(input: {
     });
   }
 
+  // family history: one entry per condition, with its relatives (M3)
+  const family: VisitFacts['family'] = [];
+  for (const rows of byEntry.values()) {
+    const rel = rows.filter((r) => r.fieldCode === 'HX-04' && r.valueCode).map((r) => relativeShort(label(r.valueCode!)));
+    for (const c of rows.filter((r) => r.fieldCode === 'HX-03')) family.push({ code: c.valueCode, text: c.valueCode ? label(c.valueCode) : (c.valueText ?? ''), relatives: rel });
+  }
+
   return {
+    family,
     age: input.age,
     sex: input.sex,
     allergies: input.allergies ?? null,
@@ -268,6 +277,14 @@ export function buildFacts(input: {
     workupAdded,
   };
 }
+
+/** "Father (F)" gives "F"; a word without a short form stays as it is. */
+export function relativeShort(text: string): string {
+  return /\(([^)]+)\)\s*$/.exec(text)?.[1] ?? text;
+}
+
+/** First-degree relatives by short form. */
+export const FIRST_DEGREE = new Set(['F', 'M', 'Bro', 'Sis', 'Sib', 'S', 'D', 'Parent', 'Sibling', 'Child']);
 
 /** Age in whole years on a date, from a birth date (YYYY-MM-DD). */
 export function ageOn(dob: string | null | undefined, date: string): number | null {
