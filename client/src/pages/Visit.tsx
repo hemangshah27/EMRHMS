@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { EYES, SECTION, VISIT_STATUS, isRepeat, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
+import { EYES, EYE_SECTIONS, ICD10_EYE, SECTION, VISIT_STATUS, icd10Title, isRepeat, searchIcd10, suggestIcd10, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
 import { api, errorText, fmtDate } from '../api';
-import { canEdit } from '../App';
+import { canEdit, canView } from '../App';
+import { useEyeLists } from '../eye/common';
+import { VisionCard } from '../eye/Vision';
+import { RefractionCard } from '../eye/Refraction';
+import { IopCard, KeratometryCard } from '../eye/Tests';
+import { SegmentCard } from '../eye/Segment';
+import { BiometryCard } from '../eye/Biometry';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type Opt } from '../lists';
 import { ageSex, type Patient } from './Patients';
@@ -71,10 +77,33 @@ export function VisitPage({ me }: { me: SessionUser }) {
       setMsg(errorText(e));
     }
   };
-  const mayMove = canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.diagnosisRx);
+  const mayMove = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests].some((s) => canEdit(me, s));
+  const eyeClinic = lists.data.modules?.some((m) => m === 'OPH' || m === 'OPT');
+  const before = ['VIS', 'VIS-09', 'HX'];
+  const cpCard = (s: SectionLayout) => (
+    <SectionEditor
+      key={s.key}
+      visitId={visit.id}
+      layout={s}
+      options={lists.data!.options}
+      fieldNames={Object.fromEntries(lists.data!.fields.map((f) => [f.fieldCode, f.field]))}
+      saved={d.data!.observations.filter((o) => o.section === s.key)}
+      meta={d.data!.sections.find((x) => x.section === s.key)}
+      editable={canEdit(me, s.access) && visit.status !== VISIT_STATUS.cancelled}
+      onSaved={() => d.refetch()}
+    />
+  );
+  const layout = lists.data.layout;
+  const eyeDefs = eyeClinic ? EYE_SECTIONS.filter((s) => canView(me, s.access)) : [];
+  const rail = [
+    ...layout.filter((s) => before.includes(s.key)).map((s) => ({ key: s.key, title: s.title })),
+    ...eyeDefs.map((s) => ({ key: s.key, title: s.title })),
+    ...layout.filter((s) => !before.includes(s.key)).map((s) => ({ key: s.key, title: s.title })),
+  ];
+  const done = new Set(d.data.sections.map((s) => s.section));
 
   return (
-    <div>
+    <div className={eyeClinic ? 'eye-visit' : ''}>
       <div className="card sticky">
         <div className="row between wrap">
           <div>
@@ -91,28 +120,80 @@ export function VisitPage({ me }: { me: SessionUser }) {
             <button onClick={() => window.open(`/print/visit/${visit.id}`, '_blank')}>
               {t('print')} {t('caseP')}
             </button>
-            <button onClick={() => window.open(`/print/rx/${visit.id}?size=A5`, '_blank')}>
-              {t('print')} {t('prescription')} A5
-            </button>
+            {eyeClinic ? (
+              <>
+                <button onClick={() => window.open(`/print/eye-rx/${visit.id}?size=A4`, '_blank')}>{t('print')} eye prescription</button>
+                <button onClick={() => window.open(`/print/glasses/${visit.id}`, '_blank')}>{t('print')} glasses Rx</button>
+              </>
+            ) : (
+              <button onClick={() => window.open(`/print/rx/${visit.id}?size=A5`, '_blank')}>
+                {t('print')} {t('prescription')} A5
+              </button>
+            )}
             {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${patient.id}&visit=${visit.id}`)}>{t('bill')}</button>}
           </div>
         </div>
         {msg && <p className="error">{msg}</p>}
       </div>
-      {lists.data.layout.map((s) => (
-        <SectionEditor
-          key={s.key}
-          visitId={visit.id}
-          layout={s}
-          options={lists.data!.options}
-          fieldNames={Object.fromEntries(lists.data!.fields.map((f) => [f.fieldCode, f.field]))}
-          saved={d.data!.observations.filter((o) => o.section === s.key)}
-          meta={d.data!.sections.find((x) => x.section === s.key)}
-          editable={canEdit(me, s.access) && visit.status !== VISIT_STATUS.cancelled}
-          onSaved={() => d.refetch()}
-        />
-      ))}
+      {eyeClinic ? (
+        <div className="visit-split">
+          <nav className="rail">
+            {rail.map((r) => (
+              <a key={r.key} href={`#${r.key}`} onClick={(e) => (e.preventDefault(), document.getElementById(r.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}>
+                <span className={`dot ${done.has(r.key) ? 'done' : ''}`} />
+                {r.title}
+              </a>
+            ))}
+          </nav>
+          <div>
+            {layout.filter((s) => before.includes(s.key)).map(cpCard)}
+            <EyeCards visitId={visit.id} me={me} detail={d.data} cancelled={visit.status === VISIT_STATUS.cancelled} onSaved={() => d.refetch()} defs={eyeDefs} />
+            {layout.filter((s) => !before.includes(s.key)).map(cpCard)}
+          </div>
+        </div>
+      ) : (
+        layout.map(cpCard)
+      )}
     </div>
+  );
+}
+
+/** The eye examination cards (M2), each guarded by its own tick box. */
+function EyeCards({ visitId, me, detail, cancelled, onSaved, defs }: { visitId: string; me: SessionUser; detail: VisitDetail; cancelled: boolean; onSaved: () => void; defs: typeof EYE_SECTIONS }) {
+  const lists = useEyeLists();
+  if (!lists.data) return <div className="card muted">Loading eye lists…</div>;
+  return (
+    <>
+      {defs.map((def) => {
+        const p = {
+          visitId,
+          def,
+          lists: lists.data!,
+          saved: detail.observations.filter((o) => o.section === def.key),
+          meta: detail.sections.find((s) => s.section === def.key),
+          editable: canEdit(me, def.access) && !cancelled,
+          onSaved,
+        };
+        switch (def.key) {
+          case 'E-VA':
+            return <VisionCard key={def.key} {...p} />;
+          case 'E-RF':
+            return <RefractionCard key={def.key} {...p} />;
+          case 'E-K':
+            return <KeratometryCard key={def.key} {...p} />;
+          case 'E-IOP':
+            return <IopCard key={def.key} {...p} />;
+          case 'E-AS':
+            return <SegmentCard key={def.key} kind="AS" {...p} />;
+          case 'E-PS':
+            return <SegmentCard key={def.key} kind="PS" {...p} />;
+          case 'E-BIO':
+            return <BiometryCard key={def.key} {...p} keratometry={detail.observations.filter((o) => o.section === 'E-K')} />;
+          default:
+            return null;
+        }
+      })}
+    </>
   );
 }
 
@@ -157,7 +238,7 @@ function SectionEditor(props: {
   };
 
   return (
-    <div className="card section">
+    <div className="card section" id={layout.key}>
       <div className="row between">
         <h3>{layout.title}</h3>
         <span className="muted small">
@@ -374,6 +455,8 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
       );
     case 'text':
       return <textarea disabled={!editable} value={mine[0]?.text ?? ''} onChange={(e) => put(e.target.value ? [{ field: use.field, text: e.target.value }] : [])} />;
+    case 'icd':
+      return <IcdPick values={values} value={mine[0]?.text ?? null} editable={editable} onPick={(c) => put(c ? [{ field: use.field, text: c }] : [])} />;
     case 'search':
       return (
         <span className="row tight">
@@ -437,6 +520,56 @@ function SearchPick({ field, value, editable, onPick }: { field: string; value: 
               Use “{q.trim()}” as typed
             </li>
           )}
+        </ul>
+      )}
+    </span>
+  );
+}
+
+/**
+ * ICD-10 code for a diagnosis line. When a diagnosis is picked and no code is set yet, the
+ * code suggested from its words is filled in; the doctor can change or clear it.
+ */
+function IcdPick({ values, value, editable, onPick }: { values: Val[]; value: string | null; editable: boolean; onPick: (code: string | null) => void }) {
+  const dx = values.find((v) => v.field === 'DX-01');
+  const dxLabel = dx ? (dx.code ? labelOf(dx.code) : dx.text ?? '') : '';
+  const suggestion = suggestIcd10(dxLabel);
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const [cleared, setCleared] = useState(false);
+  const lastAuto = useRef<string | null>(null);
+  useEffect(() => {
+    // Fill the suggestion while the field is empty, and follow a changed diagnosis
+    // as long as the code shown is still the one we suggested (not a hand pick).
+    if (!editable || cleared || !suggestion) return;
+    if (!value || value === lastAuto.current) {
+      lastAuto.current = suggestion;
+      if (value !== suggestion) onPick(suggestion);
+    }
+  }, [dxLabel]);
+  if (value && !open)
+    return (
+      <span className="picked icd" title={icd10Title(value) ?? ''}>
+        <span className="code">{value}</span> <span className="small">{icd10Title(value)}</span>
+        {editable && (
+          <button className="link" onClick={() => (setOpen(true), setCleared(true), onPick(null))}>
+            change
+          </button>
+        )}
+      </span>
+    );
+  if (!editable) return <span className="muted">—</span>;
+  const hits = q.trim() ? searchIcd10(q) : suggestion ? ICD10_EYE.filter(([c]) => c.slice(0, 3) === suggestion.slice(0, 3)).map(([code, title]) => ({ code, title })) : [];
+  return (
+    <span className="search-pick">
+      <input value={q} placeholder="ICD-10 code or words" onFocus={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      {open && hits.length > 0 && (
+        <ul className="dropdown">
+          {hits.map((h) => (
+            <li key={h.code} onMouseDown={() => (onPick(h.code), setQ(''), setOpen(false))}>
+              <span className="code">{h.code}</span> {h.title}
+            </li>
+          ))}
         </ul>
       )}
     </span>

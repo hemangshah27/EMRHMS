@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
-import { CASE_PAPER, SECTION, prefetchFields, sectionFields } from '@avc/shared';
+import { CASE_PAPER, EYE_SECTIONS, SECTION, eyeFieldCodes, prefetchFields, sectionFields } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, masterField, masterItem, masterModule, masterOption, userGrant } from '../db/schema.js';
@@ -38,6 +38,56 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
     return { layout: CASE_PAPER, fields, options, modules };
   });
 
+  /**
+   * Everything the eye exam screens need: field names, the options of every eye field (Active,
+   * switched-on modules), and the clinic's IOL list with A-constants per biometry machine.
+   */
+  app.get('/api/lists/eye', { preHandler: requireLogin }, async () => {
+    const modules = await enabledModules(ctx.db);
+    const codes = eyeFieldCodes();
+    const fields = await ctx.db.select().from(masterField).where(inArray(masterField.fieldCode, codes));
+    const options = await ctx.db
+      .select({ code: masterOption.optionCode, field: masterOption.fieldCode, label: masterOption.labelEn, module: masterOption.module })
+      .from(masterOption)
+      .where(and(inArray(masterOption.fieldCode, codes), inArray(masterOption.module, modules), eq(masterOption.status, 'Active')))
+      .orderBy(asc(masterOption.optionCode));
+    const sheet = (name: string) =>
+      ctx.db
+        .select({ code: masterItem.code, data: masterItem.data })
+        .from(masterItem)
+        .where(and(eq(masterItem.module, 'OPH'), eq(masterItem.sheet, name)))
+        .orderBy(asc(masterItem.rowNo));
+    const iolModels = (await sheet('IOL models')).map((r) => r.data as Record<string, unknown>);
+    const aConstants = (await sheet('A-constants')).map((r) => r.data as Record<string, unknown>);
+    return { sections: EYE_SECTIONS, fields, options, modules, iolModels, aConstants };
+  });
+
+  /** Search the IOL library (IOLCon and Aurolab lenses) by maker, lens or trade name. */
+  app.get<{ Querystring: { q?: string; code?: string } }>('/api/lists/iol', { preHandler: requireLogin }, async (req) => {
+    const q = (req.query.q ?? '').trim();
+    const rows = await ctx.db
+      .select({ code: masterItem.code, data: masterItem.data })
+      .from(masterItem)
+      .where(
+        and(
+          eq(masterItem.module, 'OPH'),
+          eq(masterItem.sheet, 'IOL library'),
+          req.query.code
+            ? eq(masterItem.code, req.query.code)
+            : q
+              ? or(
+                  sql`${masterItem.data}->>'Manufacturer' ilike ${'%' + q + '%'}`,
+                  sql`${masterItem.data}->>'Lens' ilike ${'%' + q + '%'}`,
+                  sql`${masterItem.data}->>'Trade name / note' ilike ${'%' + q + '%'}`,
+                )
+              : undefined,
+        ),
+      )
+      .orderBy(asc(masterItem.rowNo))
+      .limit(30);
+    return { lenses: rows.map((r) => ({ code: r.code, ...(r.data as Record<string, unknown>) })) };
+  });
+
   app.get<{ Querystring: { field?: string; q?: string; limit?: string } }>('/api/lists/options', { preHandler: requireLogin }, async (req) => {
     const { field, q } = req.query;
     if (!field) throw new HttpError(400, 'Give a field code');
@@ -50,10 +100,10 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
           eq(masterOption.fieldCode, field),
           inArray(masterOption.module, modules),
           eq(masterOption.status, 'Active'),
-          q ? or(ilike(masterOption.labelEn, `%${q}%`), ilike(masterOption.optionCode, `${q}%`)) : undefined,
+          q ? or(and(...words(q).map((w) => ilike(masterOption.labelEn, `%${likeEsc(w)}%`))), ilike(masterOption.optionCode, `${likeEsc(q)}%`)) : undefined,
         ),
       )
-      .orderBy(q ? sql`position(lower(${q}) in lower(${masterOption.labelEn}))` : asc(masterOption.optionCode), asc(masterOption.labelEn))
+      .orderBy(q ? sql`position(lower(${words(q)[0] ?? q}) in lower(${masterOption.labelEn}))` : asc(masterOption.optionCode), asc(masterOption.labelEn))
       .limit(Math.min(Number(req.query.limit ?? 30), 200));
     return { options };
   });
@@ -102,4 +152,12 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       doctors,
     };
   });
+}
+
+/** Search words: "immature cat" finds "Cataract Immature" as well as "Immature senile cataract". */
+function words(q: string): string[] {
+  return q.trim().split(/\s+/).filter(Boolean).slice(0, 6);
+}
+function likeEsc(s: string): string {
+  return s.replace(/[\\%_]/g, (c) => '\\' + c);
 }

@@ -26,6 +26,7 @@ export type CasePaperLists = {
   layout: SectionLayout[];
   fields: { fieldCode: string; field: string; howRecorded: string | null; eye: string | null }[];
   options: Opt[];
+  modules: string[];
 };
 
 export function useCasePaperLists() {

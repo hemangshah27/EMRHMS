@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   CASE_PAPER,
+  EYE_SECTIONS,
+  ICD_FIELD,
+  eyeSectionProblems,
+  isIcd10EyeCode,
   CancelRequest,
   CreateVisitRequest,
   SECTION,
@@ -18,7 +22,16 @@ import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, can, parse, requireAny } from '../http.js';
 import { nextNumber, todayLocal } from '../core/numbering.js';
 
-const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.billing] as const;
+const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
+
+/** A section that can be saved: a case paper section or an eye exam card. */
+function findLayout(key: string) {
+  const cp = CASE_PAPER.find((s) => s.key === key);
+  if (cp) return { key: cp.key, title: cp.title, access: cp.access, fields: new Set(sectionFields(cp).map((f) => f.field)), eye: false };
+  const ey = EYE_SECTIONS.find((s) => s.key === key);
+  if (ey) return { key: ey.key, title: ey.title, access: ey.access, fields: new Set(ey.fields), eye: true };
+  return null;
+}
 
 export async function createVisit(
   db: DbOrTx,
@@ -84,7 +97,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     return { visit: await ctx.db.transaction((tx) => createVisit(tx, req, body)) };
   });
 
-  app.post<{ Params: { id: string } }>('/api/visits/:id/status', { preHandler: requireAny([SECTION.queue, SECTION.examination, SECTION.diagnosisRx], 'edit') }, async (req) => {
+  app.post<{ Params: { id: string } }>('/api/visits/:id/status', { preHandler: requireAny([SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests], 'edit') }, async (req) => {
     const body = parse(VisitStatusRequest, req.body);
     if (!Object.values(VISIT_STATUS).includes(body.status as never)) throw new HttpError(400, 'Unknown visit status');
     if (body.status === VISIT_STATUS.cancelled && !body.reason) throw new HttpError(400, 'Give a reason to cancel a visit');
@@ -139,12 +152,18 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
    */
   app.put<{ Params: { id: string; key: string } }>('/api/visits/:id/sections/:key', async (req) => {
     if (!req.user) throw new HttpError(401, 'Please sign in');
-    const layout = CASE_PAPER.find((s) => s.key === req.params.key);
+    const layout = findLayout(req.params.key);
     if (!layout) throw new HttpError(404, 'Unknown section');
     if (!can(req.user, layout.access, 'edit')) throw new HttpError(403, 'You do not have edit access to this section');
     const body = parse(SaveSectionRequest, req.body);
-    const allowed = new Set(sectionFields(layout).map((f) => f.field));
+    const allowed = layout.fields;
     for (const e of body.entries) for (const v of e.values) if (!allowed.has(v.field)) throw new HttpError(400, `${v.field} does not belong to ${layout.title}`);
+    for (const e of body.entries)
+      for (const v of e.values) if (v.field === ICD_FIELD && !(v.text && isIcd10EyeCode(v.text))) throw new HttpError(400, `${v.text ?? ''} is not an ICD-10 code in the eye list`);
+    if (layout.eye) {
+      const problems = eyeSectionProblems(body.entries);
+      if (problems.length) throw new HttpError(400, 'Please check the values', problems.map((m) => ({ path: layout.title, message: m })));
+    }
     const me = req.user;
 
     return ctx.db.transaction(async (tx) => {

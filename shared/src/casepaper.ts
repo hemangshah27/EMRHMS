@@ -19,7 +19,9 @@ export type FieldKind =
   /** a number and a unit picked from the field's options (duration) */
   | 'number-unit'
   /** free text */
-  | 'text';
+  | 'text'
+  /** WHO ICD-10 code from the eye list (shared/src/icd10.ts), suggested from the diagnosis */
+  | 'icd';
 
 export interface FieldUse {
   field: string;
@@ -93,6 +95,7 @@ export const CASE_PAPER: SectionLayout[] = [
         title: 'Diagnoses',
         parts: [
           { field: 'DX-01', kind: 'search', eye: true },
+          { field: 'ICD-10', kind: 'icd', label: 'ICD-10' },
           { field: 'DX-02', kind: 'one', label: 'Status' },
         ],
       },
@@ -159,7 +162,7 @@ export function sectionFields(s: SectionLayout): FieldUse[] {
 
 /** Fields whose options are sent with the form; 'search' fields are looked up as the user types. */
 export function prefetchFields(): string[] {
-  return [...new Set(CASE_PAPER.flatMap(sectionFields).filter((f) => f.kind !== 'search' && f.kind !== 'text').map((f) => f.field))];
+  return [...new Set(CASE_PAPER.flatMap(sectionFields).filter((f) => f.kind !== 'search' && f.kind !== 'text' && f.kind !== 'icd').map((f) => f.field))];
 }
 
 export const EYES = ['RE', 'LE', 'BE'] as const;

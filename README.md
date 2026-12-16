@@ -5,7 +5,7 @@ It runs on **one server PC inside the clinic**; every other PC opens it in Chrom
 clinic's own LAN or Wi-Fi. No internet is needed for daily work.
 
 The plan behind this code is the *AVC EMR technical plan* (milestones M0 to M6). This repository is
-at **milestone M1: core platform** (M0 foundations are below it). The eye examination is M2.
+at **milestone M2: eye examination** (M0 foundations and M1 core platform are below it). Eye clinical assist is M3.
 
 ## What M0 gives you
 
@@ -31,6 +31,19 @@ at **milestone M1: core platform** (M0 foundations are below it). The eye examin
 | **Hindi and Gujarati** | Screen text follows each user's language. The translations are first drafts and need a check by a native speaker. |
 
 See [docs/m1-core-platform.md](docs/m1-core-platform.md) for details.
+
+## What M2 adds
+
+| Part | What it does |
+| --- | --- |
+| **Eye visit** | With OPH/OPT switched on, a visit shows a left rail and the eye sections: vision (chart used + LogMAR), refraction and glasses Rx, keratometry, IOP with Schiotz tables, anterior and posterior segment RE/LE side by side with "All normal" and "Same for LE". |
+| **Diagrams** | Anterior segment and fundus drawings, mouse-first. Stamps also tick the coded finding. |
+| **A-scan and IOL power** | SRK/T, Holladay 1, Hoffer Q, Haigis, SRK II with the IOL library (IOLCon) and clinic lens list; click a power to choose it. |
+| **ICD-10** | Code suggested for each diagnosis, changeable. |
+| **Prints** | Eye prescription (A4/A5), glasses Rx (A5), case paper with the eye sections and diagrams. |
+| **Access** | New tick box ACS-14 for IOP, keratometry and A-scan. |
+
+See [docs/m2-eye-examination.md](docs/m2-eye-examination.md) for details.
 
 ## Folders
 

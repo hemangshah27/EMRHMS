@@ -32,6 +32,7 @@ export const ACCESS_SECTIONS = [
   { code: 'ACS-11', name: 'Clinic settings', module: 'CORE', group: 'Administration' },
   { code: 'ACS-12', name: 'Activity log', module: 'CORE', group: 'Administration' },
   { code: 'ACS-13', name: 'Backups and restore', module: 'CORE', group: 'Administration' },
+  { code: 'ACS-14', name: 'Eye tests: IOP, keratometry, A-scan and IOL power', module: 'OPH', group: 'Clinical' },
 ] as const satisfies readonly AccessSection[];
 
 export type AccessSectionCode = (typeof ACCESS_SECTIONS)[number]['code'];
@@ -50,6 +51,7 @@ export const SECTION = {
   settings: 'ACS-11',
   activityLog: 'ACS-12',
   backups: 'ACS-13',
+  eyeTests: 'ACS-14',
 } as const satisfies Record<string, AccessSectionCode>;
 
 export interface Grant {
@@ -79,14 +81,14 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
   {
     code: 'FAB-ROLE-12',
     name: 'Optometrist',
-    view: ['ACS-01', 'ACS-02', 'ACS-03', 'ACS-04', 'ACS-06'],
-    edit: ['ACS-02', 'ACS-03'],
+    view: ['ACS-01', 'ACS-02', 'ACS-03', 'ACS-04', 'ACS-06', 'ACS-14'],
+    edit: ['ACS-02', 'ACS-03', 'ACS-14'],
   },
   {
     code: 'FAB-ROLE-04',
     name: 'Doctor',
-    view: ['ACS-01', 'ACS-02', 'ACS-03', 'ACS-04', 'ACS-05', 'ACS-06', 'ACS-07', 'ACS-08', 'ACS-09'],
-    edit: ['ACS-02', 'ACS-03', 'ACS-04', 'ACS-05', 'ACS-06'],
+    view: ['ACS-01', 'ACS-02', 'ACS-03', 'ACS-04', 'ACS-05', 'ACS-06', 'ACS-07', 'ACS-08', 'ACS-09', 'ACS-14'],
+    edit: ['ACS-02', 'ACS-03', 'ACS-04', 'ACS-05', 'ACS-06', 'ACS-14'],
   },
   {
     code: 'FAB-ROLE-15',
