@@ -476,3 +476,18 @@ select.add-select.pending { border-color: var(--accent); background: #eef6fb; }
   .tile { min-height: 6rem; }
 }
 @media print { .bottom-bar, .menu-btn, .screen-tag { display: none !important; } }
+
+/* ---------------------------------------------------------------- F keys and Alt keys */
+u.alt-letter { text-decoration-thickness: 2px; text-underline-offset: 2px; }
+kbd { display: inline-block; min-width: 1.4em; padding: 0 0.3em; border: 1px solid #b8c2cf; border-bottom-width: 2px; border-radius: 4px; background: #f8fafc; font: 600 0.72rem ui-monospace, Menlo, Consolas, monospace; color: #334155; text-align: center; }
+.rail a .alt-num { margin-left: auto; opacity: 0.55; }
+.key-hints { position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; padding: 0.3rem 1rem; background: #f1f5f9; border-top: 1px solid var(--line); font-size: 0.8rem; color: #334155; }
+.key-hints .key-sel { margin-left: auto; }
+.key-hints .key-change { color: var(--accent); }
+.key-note { position: fixed; left: 50%; transform: translateX(-50%); bottom: 2.6rem; z-index: 40; max-width: 90vw; padding: 0.6rem 1rem; background: #1d2433; color: #fff; border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); font-size: 0.9rem; }
+main { padding-bottom: 3rem; }
+tr.qrow.selected { box-shadow: inset 4px 0 0 var(--accent); }
+.who .link.small { padding-left: 0.8rem; font-size: 0.85rem; text-decoration: none; }
+.keys-table select { min-width: 22rem; }
+@media (max-width: 760px) { .key-hints { display: none; } .key-note { bottom: 4.5rem; } .keys-table select { min-width: 0; width: 100%; } }
+@media print { .key-hints, .key-note { display: none !important; } }

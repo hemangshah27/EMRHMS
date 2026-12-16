@@ -25,6 +25,8 @@ import { PrintEyeRxPage, PrintGlassesPage } from './pages/PrintEye';
 import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
 import { codeOf, screenOf } from './screens';
+import { AltLabel, KeyLayer, useKeys } from './KeyLayer';
+import { KeysPage } from './pages/Keys';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
   const g = user?.grants.find((x) => x.section === section);
@@ -116,6 +118,7 @@ function Chrome({ user }: { user: SessionUser }) {
   ];
 
   const shown = links.filter((l) => l.show);
+  const alt = useKeys().data?.alt ?? {};
   // phone: the four desk screens sit in a bar at the bottom; everything else is under "Menu"
   const bottom = shown.filter((l) => ['/queue', '/patients', '/appointments', '/billing'].includes(l.to)).slice(0, 4);
 
@@ -133,13 +136,16 @@ function Chrome({ user }: { user: SessionUser }) {
         </button>
         <nav>
           {shown.map((l) => (
-            <NavLink key={l.to} to={l.to} end={l.to === '/'} title={`${codeOf(l.to)} ${l.label}`}>
-              <span className="nav-code">{codeOf(l.to)}</span> {l.label}
+            <NavLink key={l.to} to={l.to} end={l.to === '/'} title={`${codeOf(l.to)} ${l.label}${alt[codeOf(l.to)] ? ` · Alt + ${alt[codeOf(l.to)]}` : ''}`}>
+              <span className="nav-code">{codeOf(l.to)}</span> <AltLabel label={l.label} letter={alt[codeOf(l.to)]} />
             </NavLink>
           ))}
         </nav>
         <span className="who">
           {user.displayName}
+          <NavLink to="/keys" className="link small" title={`My function keys${alt['Z7'] ? ` · Alt + ${alt['Z7']}` : ''}`}>
+            <AltLabel label="Keys" letter={alt['Z7']} />
+          </NavLink>
           <button className="link" onClick={() => signOut()} title="Keep this screen for the next person and sign in as someone else">
             {t('switchUser')}
           </button>
@@ -159,6 +165,7 @@ function Chrome({ user }: { user: SessionUser }) {
           ))}
         </nav>
       )}
+      <KeyLayer links={links} onSwitchUser={() => void signOut()} />
       <main>
         <Routes>
           <Route path="/" element={<HomePage user={user} status={status.data} />} />
@@ -179,6 +186,7 @@ function Chrome({ user }: { user: SessionUser }) {
           <Route path="/masters" element={<MastersPage me={user} />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/backups" element={<BackupsPage me={user} />} />
+          <Route path="/keys" element={<KeysPage />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

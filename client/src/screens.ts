@@ -23,6 +23,7 @@ const SCREENS: [RegExp, Screen][] = [
   [/^\/users/, { code: 'Z4', name: 'Users and access' }],
   [/^\/activity/, { code: 'Z5', name: 'Activity log' }],
   [/^\/backups/, { code: 'Z6', name: 'Backups' }],
+  [/^\/keys/, { code: 'Z7', name: 'My function keys' }],
 ];
 
 export function screenOf(path: string): Screen | null {
@@ -32,4 +33,9 @@ export function screenOf(path: string): Screen | null {
 /** The code for a menu link. */
 export function codeOf(path: string): string {
   return screenOf(path)?.code ?? '';
+}
+
+/** The screen name for a code (Z7 -> My function keys). */
+export function nameOfCode(code: string): string {
+  return SCREENS.find(([, s]) => s.code === code)?.[1].name ?? code;
 }

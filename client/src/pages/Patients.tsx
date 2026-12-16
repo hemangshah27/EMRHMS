@@ -1,3 +1,4 @@
+import { setSelected, useKeyAction, useSelectPatient } from '../keys';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -60,6 +61,7 @@ export function PatientsPage({ me }: { me: SessionUser }) {
 
 function PatientList() {
   const [q, setQ] = useState('');
+  useKeyAction('find-patient', () => document.querySelector<HTMLInputElement>('input.patient-search')?.focus());
   const nav = useNavigate();
   const list = useQuery({
     queryKey: ['patients', q],
@@ -68,7 +70,7 @@ function PatientList() {
   return (
     <div className="card">
       <h2>{t('patients')}</h2>
-      <input className="wide" placeholder={t('searchPatient')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="wide patient-search" placeholder={t('searchPatient')} value={q} onChange={(e) => setQ(e.target.value)} />
       <table className="data">
         <thead>
           <tr>
@@ -82,7 +84,7 @@ function PatientList() {
         </thead>
         <tbody>
           {list.data?.patients.map((p) => (
-            <tr key={p.id} className="click" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && nav(`/patients/${p.id}`)} onClick={() => nav(`/patients/${p.id}`)}>
+            <tr key={p.id} className="click" tabIndex={0} onFocus={() => setSelected({ patientId: p.id, name: p.name })} onKeyDown={(e) => e.key === 'Enter' && nav(`/patients/${p.id}`)} onClick={() => nav(`/patients/${p.id}`)}>
               <td className="code">{p.patientNo}</td>
               <td>
                 {p.name} {p.nameLocal && <span className="muted">({p.nameLocal})</span>}
@@ -287,6 +289,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
   const [doctorId, setDoctorId] = useState('');
   const [err, setErr] = useState('');
   const [side, flipSide] = useFormSide();
+  useKeyAction('new-patient', () => document.querySelector<HTMLInputElement>('.reg-form input')?.focus());
   const [dups, setDups] = useState<{ id: string; patientNo: string; name: string; mobile: string | null; dob: string | null }[] | null>(null);
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -471,6 +474,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
   const nav = useNavigate();
   const lists = useCoreLists();
   const d = useQuery({ queryKey: ['patient', id], queryFn: () => api<Detail>(`/api/patients/${id}`) });
+  useSelectPatient(d.data ? { patientId: d.data.patient.id, name: d.data.patient.name, visitId: d.data.visits[0]?.id ?? null } : null);
   const [edit, setEdit] = useState<Form | null>(null);
   const [msg, setMsg] = useState('');
   if (lists.data) seedLabels([...lists.data.visitReasons, ...lists.data.visitStatuses, ...lists.data.billStatuses, ...lists.data.referralTypes, ...lists.data.payerTypes]);

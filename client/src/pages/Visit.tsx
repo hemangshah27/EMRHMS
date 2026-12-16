@@ -28,6 +28,7 @@ import { t } from '../i18n';
 import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type Opt } from '../lists';
 import { ageSex, type Patient } from './Patients';
 import { AddSelect } from '../clinical/AddSelect';
+import { useKeyAction, useSelectPatient } from '../keys';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
 const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string }>({ groups: [], ranges: {}, quick: [], canPin: false });
@@ -98,6 +99,9 @@ export function VisitPage({ me }: { me: SessionUser }) {
     void qc.invalidateQueries({ queryKey: ['flags'] });
   };
 
+  useSelectPatient(d.data ? { patientId: d.data.patient.id, name: d.data.patient.name, visitId: d.data.visit.id } : null);
+  useKeyAction('print', () => void window.open(`/print/visit/${id}`, '_blank'), !!d.data);
+
   if (!d.data || !lists.data) return <div className="muted">…</div>;
   const { visit, patient } = d.data;
   const glassesHeld = assist.data?.blockers.glasses ?? [];
@@ -150,6 +154,18 @@ export function VisitPage({ me }: { me: SessionUser }) {
     { key: 'CHARGES', title: 'Procedures for billing' },
   ];
   const done = new Set(d.data.sections.map((s) => s.section));
+  /** Section list on the left; Alt + 1 to 9 jumps to a section (number shown beside it). */
+  const railNav = (items: { key: string; title: string }[]) => (
+    <nav className="rail">
+      {items.map((r, i) => (
+        <a key={r.key} href={`#${r.key}`} title={i < 9 ? `Alt + ${i + 1}` : undefined} onClick={(e) => (e.preventDefault(), document.getElementById(r.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}>
+          <span className={`dot ${done.has(r.key) ? 'done' : ''}`} />
+          {r.title}
+          {i < 9 && <kbd className="alt-num">{i + 1}</kbd>}
+        </a>
+      ))}
+    </nav>
+  );
 
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
   const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id };
@@ -206,14 +222,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
       </div>
       {eyeClinic ? (
         <div className="visit-split">
-          <nav className="rail">
-            {rail.map((r) => (
-              <a key={r.key} href={`#${r.key}`} onClick={(e) => (e.preventDefault(), document.getElementById(r.key)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}>
-                <span className={`dot ${done.has(r.key) ? 'done' : ''}`} />
-                {r.title}
-              </a>
-            ))}
-          </nav>
+          {railNav(rail)}
           <div>
             {layout.filter((s) => before.includes(s.key)).map(cpCard)}
             <EyeCards visitId={visit.id} me={me} detail={d.data} cancelled={visit.status === VISIT_STATUS.cancelled} onSaved={refresh} defs={eyeDefs} />
@@ -223,7 +232,8 @@ export function VisitPage({ me }: { me: SessionUser }) {
           {panel}
         </div>
       ) : (
-        <div className="visit-split no-rail">
+        <div className="visit-split">
+          {railNav([...layout.map((s) => ({ key: s.key, title: s.title })), { key: 'CHARGES', title: 'Procedures for billing' }])}
           <div>
             {layout.map(cpCard)}
             <ChargesCard visitId={visit.id} canEdit={[SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx, SECTION.eyeExam, SECTION.eyeTests].some((x) => canEdit(me, x)) && visit.status !== VISIT_STATUS.cancelled} />

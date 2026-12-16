@@ -49,6 +49,8 @@ export const appUser = pgTable('app_user', {
   passwordHash: text('password_hash').notNull(),
   /** en, hi or gu: language of the staff screens for this user. */
   language: text('language').notNull().default('en'),
+  /** This user's own F1 to F12 keys, { F1: 'appointment', ... }; null = the clinic defaults (CORE "Function keys"). */
+  functionKeys: jsonb('function_keys').$type<Record<string, string>>(),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

@@ -1,3 +1,4 @@
+import { setSelected, useSelected } from '../keys';
 import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -31,6 +32,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
   const [mine, setMineState] = useState(() => localStorage.getItem('avc.queueMine') === '1');
   const setMine = (on: boolean) => (localStorage.setItem('avc.queueMine', on ? '1' : '0'), setMineState(on));
   const [cancelId, setCancelId] = useState<string | null>(null);
+  const sel = useSelected();
   const q = useQuery({
     queryKey: ['queue', date],
     queryFn: () => api<{ date: string; visits: Row[] }>(`/api/queue${date ? `?date=${date}` : ''}`),
@@ -87,7 +89,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
         </div>
       </div>
       {msg && <p className="error">{msg}</p>}
-      <p className="shortcuts">Tab to a patient · ↑ ↓ next patient · Enter opens the case paper</p>
+      <p className="shortcuts">Tab to a patient · ↑ ↓ next patient · Enter opens the case paper · a click or Tab selects the patient for the F keys</p>
       <table className="data stack-on-phone">
         <thead>
           <tr>
@@ -103,7 +105,13 @@ export function QueuePage({ me }: { me: SessionUser }) {
         <tbody>
           {rows.map((r) => (
             <Fragment key={r.visit.id}>
-            <tr className={`qrow ${STATUS_CLASS[r.visit.status]}`} tabIndex={0} onKeyDown={(e) => rowKeys(e, r)}>
+            <tr
+              className={`qrow ${STATUS_CLASS[r.visit.status]} ${sel?.visitId === r.visit.id ? 'selected' : ''}`}
+              tabIndex={0}
+              onKeyDown={(e) => rowKeys(e, r)}
+              onFocus={() => setSelected({ patientId: r.patient.id, name: r.patient.name, visitId: r.visit.id })}
+              onClick={() => setSelected({ patientId: r.patient.id, name: r.patient.name, visitId: r.visit.id })}
+            >
               <td className="big">{r.visit.queueNo}</td>
               <td className="who-cell">
                 <strong>{r.patient.name}</strong> <span className="muted">{ageSex(r.patient)}</span>

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import type { Patient } from './Patients';
 import { APPOINTMENT_STATUS, SECTION, type SessionUser } from '@avc/shared';
 import { api, errorText } from '../api';
 import { canEdit } from '../App';
@@ -24,6 +26,14 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
   const [msg, setMsg] = useState('');
   const list = useQuery({ queryKey: ['appointments', date], queryFn: () => api<{ appointments: Row[] }>(`/api/appointments?date=${date}`) });
   const [f, setF] = useState({ time: nextSlot(), minutes: '10', name: '', mobile: '', patientId: '', patientLabel: '', doctorId: '', reason: '', note: '' });
+  // F1 from a patient: the booking form opens with that patient filled in
+  const [sp] = useSearchParams();
+  const forPatient = sp.get('patient');
+  const pre = useQuery({ queryKey: ['patient', forPatient], enabled: !!forPatient, queryFn: () => api<{ patient: Patient }>(`/api/patients/${forPatient}`) });
+  useEffect(() => {
+    const pt = pre.data?.patient;
+    if (pt) setF((x) => ({ ...x, patientId: pt.id, patientLabel: `${pt.name} (${pt.patientNo})`, mobile: pt.mobile ?? '' }));
+  }, [pre.data?.patient.id]);
   if (lists.data) seedLabels([...lists.data.appointmentStatuses, ...lists.data.visitReasons]);
   const editable = canEdit(me, SECTION.queue);
 

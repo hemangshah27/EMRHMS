@@ -1,0 +1,148 @@
+import type { FastifyInstance } from 'fastify';
+import { and, asc, desc, eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import { SECTION } from '@avc/shared';
+import type { AppContext } from '../app.js';
+import type { DbOrTx } from '../db/index.js';
+import { appUser, masterItem, masterOption, observation, organisation, patient, visit } from '../db/schema.js';
+import { HttpError, actorOf, parse, requireAny, requireLogin } from '../http.js';
+import { logActivity } from '../audit/log.js';
+import { getSetting } from './settings.js';
+
+export const F_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
+
+/** The actions a function key can run (CORE "Function keys", FNK codes), with the clinic's default key. */
+export async function keyActions(db: DbOrTx) {
+  const rows = await db
+    .select({ code: masterItem.code, data: masterItem.data })
+    .from(masterItem)
+    .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Function keys')))
+    .orderBy(asc(masterItem.rowNo));
+  return rows.map((r) => {
+    const d = r.data as Record<string, unknown>;
+    return { code: r.code!, action: String(d['Action key'] ?? ''), label: String(d['Action'] ?? ''), defaultKey: String(d['Default key'] ?? '') };
+  });
+}
+
+/** Alt + letter for each top-bar screen (CORE "Alt keys", ALT codes): screen code -> letter. */
+export async function altKeys(db: DbOrTx): Promise<Record<string, string>> {
+  const rows = await db
+    .select({ data: masterItem.data })
+    .from(masterItem)
+    .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Alt keys')))
+    .orderBy(asc(masterItem.rowNo));
+  const out: Record<string, string> = {};
+  for (const r of rows) {
+    const d = r.data as Record<string, unknown>;
+    const letter = String(d['Alt + letter'] ?? '').trim().toUpperCase();
+    if (/^[A-Z]$/.test(letter)) out[String(d['Screen code'])] = letter;
+  }
+  return out;
+}
+
+export function defaultKeys(actions: Awaited<ReturnType<typeof keyActions>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const a of actions) if ((F_KEYS as readonly string[]).includes(a.defaultKey)) out[a.defaultKey] = a.action;
+  return out;
+}
+
+const SaveKeys = z.object({ keys: z.partialRecord(z.enum(F_KEYS), z.string().max(40)) });
+
+/** Follow-up interval option (ADV-04) to a date: "2 weeks" after the visit date. None / SOS give no date. */
+export function followUpDate(visitDate: string, label: string): string | null {
+  const m = /^(\d+)\s*(day|week|month|year)s?$/i.exec(label.trim());
+  if (!m) return null;
+  const n = Number(m[1]);
+  const d = new Date(`${visitDate}T00:00:00Z`);
+  const unit = m[2]!.toLowerCase();
+  if (unit === 'day') d.setUTCDate(d.getUTCDate() + n);
+  else if (unit === 'week') d.setUTCDate(d.getUTCDate() + 7 * n);
+  else if (unit === 'month') d.setUTCMonth(d.getUTCMonth() + n);
+  else d.setUTCFullYear(d.getUTCFullYear() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** A mobile number as WhatsApp wants it: country code and digits only (India +91 when 10 digits). */
+export function waNumber(mobile: string | null | undefined): string | null {
+  const digits = (mobile ?? '').replace(/\D/g, '');
+  if (/^[6-9]\d{9}$/.test(digits)) return `91${digits}`;
+  if (/^0[6-9]\d{9}$/.test(digits)) return `91${digits.slice(1)}`;
+  if (digits.length >= 11 && digits.length <= 15) return digits;
+  return null;
+}
+
+const fmtDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
+  /** The actions, and this user's keys (their own, or the clinic defaults). */
+  app.get('/api/keys', { preHandler: requireLogin }, async (req) => {
+    const actions = await keyActions(ctx.db);
+    const [u] = await ctx.db.select({ keys: appUser.functionKeys }).from(appUser).where(eq(appUser.id, req.user!.id));
+    const defaults = defaultKeys(actions);
+    return { actions, defaults, keys: u?.keys ?? defaults, own: Boolean(u?.keys), alt: await altKeys(ctx.db) };
+  });
+
+  /** Save this user's own keys. An empty object goes back to the clinic defaults. */
+  app.put('/api/keys', { preHandler: requireLogin }, async (req) => {
+    const body = parse(SaveKeys, req.body);
+    const actions = new Set((await keyActions(ctx.db)).map((a) => a.action));
+    const keys: Record<string, string> = {};
+    for (const [k, a] of Object.entries(body.keys)) {
+      if (!a) continue;
+      if (!actions.has(a)) throw new HttpError(400, `Unknown action ${a}`);
+      keys[k] = a;
+    }
+    const value = Object.keys(keys).length ? keys : null;
+    await ctx.db.update(appUser).set({ functionKeys: value, updatedAt: new Date() }).where(eq(appUser.id, req.user!.id));
+    await logActivity(ctx.db, actorOf(req), { action: 'user.keys', entity: 'user', entityId: req.user!.id, after: value });
+    return { keys: value ?? defaultKeys(await keyActions(ctx.db)), own: Boolean(value) };
+  });
+
+  /**
+   * The follow-up message for a patient (CORE "Message templates": MSG-01 with a date, MSG-02 without),
+   * filled from the visit's follow-up (ADV-04) and the letterhead. Staff send it from their own WhatsApp:
+   * nothing is sent by the server.
+   */
+  app.get<{ Params: { id: string }; Querystring: { visit?: string } }>(
+    '/api/patients/:id/message',
+    { preHandler: requireAny([SECTION.registration, SECTION.queue, SECTION.billing, SECTION.examination, SECTION.diagnosisRx], 'view') },
+    async (req) => {
+      const org = req.user!.organisationId;
+      const [p] = await ctx.db.select().from(patient).where(and(eq(patient.id, req.params.id), eq(patient.organisationId, org)));
+      if (!p) throw new HttpError(404, 'Patient not found');
+      const [v] = req.query.visit
+        ? await ctx.db.select().from(visit).where(and(eq(visit.id, req.query.visit), eq(visit.patientId, p.id)))
+        : await ctx.db.select().from(visit).where(eq(visit.patientId, p.id)).orderBy(desc(visit.createdAt)).limit(1);
+      let followUp: { code: string; label: string } | null = null;
+      if (v) {
+        const [o] = await ctx.db
+          .select({ code: observation.valueCode })
+          .from(observation)
+          .where(and(eq(observation.visitId, v.id), eq(observation.fieldCode, 'ADV-04'), isNull(observation.cancelledAt)))
+          .orderBy(desc(observation.performedAt))
+          .limit(1);
+        if (o?.code) {
+          const [opt] = await ctx.db.select({ label: masterOption.labelEn }).from(masterOption).where(eq(masterOption.optionCode, o.code));
+          followUp = { code: o.code, label: opt?.label ?? o.code };
+        }
+      }
+      const due = v && followUp ? followUpDate(v.visitDate, followUp.label) : null;
+      const templates = await ctx.db
+        .select({ code: masterItem.code, data: masterItem.data })
+        .from(masterItem)
+        .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Message templates')));
+      const tpl = (code: string) => String((templates.find((t) => t.code === code)?.data as Record<string, unknown> | undefined)?.['English'] ?? '');
+      const lh = await getSetting<{ clinicName?: string; phone?: string | null; doctorName?: string | null }>(ctx.db, 'letterhead');
+      const [o] = await ctx.db.select({ name: organisation.name }).from(organisation).where(eq(organisation.id, org));
+      const fill = (s: string) =>
+        s
+          .replace(/\{name\}/g, p.name)
+          .replace(/\{clinic\}/g, lh?.clinicName || o?.name || '')
+          .replace(/\{date\}/g, due ? fmtDay(due) : '')
+          .replace(/\{phone\}/g, lh?.phone || 'the clinic')
+          .replace(/\{doctor\}/g, lh?.doctorName || '');
+      const text = fill(tpl(due ? 'MSG-01' : 'MSG-02'));
+      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: waNumber(p.mobile ?? p.altMobile), visitId: v?.id ?? null, followUp, dueDate: due, template: due ? 'MSG-01' : 'MSG-02', text };
+    },
+  );
+}
