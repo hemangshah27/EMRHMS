@@ -12,6 +12,7 @@ import { WorkupsCard } from '../clinical/Workups';
 import { ClinicalContext, GradePick } from '../clinical/GradePick';
 import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
 import { WheelInput, type ValueRange } from '../clinical/WheelInput';
+import { OrderedChips, byUse, useFrequent } from '../clinical/OrderedChips';
 import { api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { useEyeLists } from '../eye/common';
@@ -25,7 +26,7 @@ import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type O
 import { ageSex, type Patient } from './Patients';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
-const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; userId?: string }>({ groups: [], ranges: {}, quick: [], canPin: false });
+const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string }>({ groups: [], ranges: {}, quick: [], canPin: false });
 
 export type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
 type Entry = { entryId: string | null; group: number | 'main'; values: Val[] };
@@ -146,7 +147,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const done = new Set(d.data.sections.map((s) => s.section));
 
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
-  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), userId: me.id };
+  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id };
   const panel = assist.data ? (
     <AssistPanel visitId={visit.id} patientId={visit.patientId} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
   ) : null;
@@ -550,32 +551,33 @@ function useBunchSwitch(field: string): [boolean, (on: boolean) => void] {
 /** The clinic's most used options for the first field of a repeating list, as tick boxes. */
 function Bunch({ group, rows, onAdd, onRemove }: { group: RepeatGroup; rows: { e: Entry; i: number }[]; onAdd: (values: Val[]) => void; onRemove: (i: number) => void }) {
   const field = group.parts[0]!.field;
+  const { canArrange } = useContext(CaseLists);
   const [on, setOn] = useBunchSwitch(field);
-  const q = useQuery({ queryKey: ['frequent', field], enabled: on, staleTime: 10 * 60_000, queryFn: () => api<{ options: (Opt & { count: number })[] }>(`/api/lists/frequent?field=${field}&limit=24`) });
+  const q = useFrequent(field, 24, on);
   if (q.data) seedLabels(q.data.options);
   const rowOf = (code: string) => rows.find((r) => r.e.values.some((v) => v.field === field && v.code === code));
   return (
     <div className="bunch">
       <div className="row between tight" style={{ margin: 0 }}>
-        <span className="muted small">{on ? `${group.bunch} (most used first): tick to add a line` : ''}</span>
+        <span className="muted small">{on ? `${group.bunch}: tick to add a line` : ''}</span>
         <label className="switch small" title="Show or hide the ready list (only for you)">
           <input type="checkbox" checked={on} onChange={(e) => setOn(e.target.checked)} /> bunch
         </label>
       </div>
-      {on && (
-        <div className="chips">
-          {(q.data?.options ?? []).map((o) => {
-            const r = rowOf(o.code);
-            return (
-              <label key={o.code} className={`chip ${r ? 'on' : ''}`} title={o.count ? `Used ${o.count} times` : undefined}>
-                <input type="checkbox" checked={!!r} onChange={() => (r ? onRemove(r.i) : onAdd([{ field, code: o.code }]))} />
-                {o.label}
-              </label>
-            );
-          })}
-          {q.data && !q.data.options.length && <span className="muted small">Nothing used yet: type in the line below.</span>}
-        </div>
+      {on && q.data && (
+        <OrderedChips
+          field={field}
+          items={q.data.options}
+          canArrange={!!canArrange}
+          isOn={(c) => !!rowOf(c)}
+          onToggle={(c) => {
+            const r = rowOf(c);
+            if (r) onRemove(r.i);
+            else onAdd([{ field, code: c }]);
+          }}
+        />
       )}
+      {on && q.data && !q.data.options.length && <span className="muted small">Nothing used yet: type in the line below.</span>}
     </div>
   );
 }
@@ -663,22 +665,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
           </span>
         );
       }
-      return (
-        <span className={compact ? '' : 'chips'}>
-          {opts.map((o) => (
-            <label key={o.code} className={`chip ${on.has(o.code) ? 'on' : ''}`}>
-              <input
-                type="checkbox"
-                disabled={!editable}
-                checked={on.has(o.code)}
-                onChange={(e) => put(e.target.checked ? [...mine, { field: use.field, code: o.code, eye }] : mine.filter((v) => v.code !== o.code))}
-              />
-              {o.label}
-            </label>
-          ))}
-          {eyeSel}
-        </span>
-      );
+      return <ManyChips use={use} opts={opts} mine={mine} eye={eye} editable={editable} put={put} eyeSel={eyeSel} />;
     }
     case 'number-per-option':
     case 'text-per-option':
@@ -752,6 +739,27 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
         </span>
       );
   }
+}
+
+/** A tick list of a field in the clinic's chosen order (most used first, or fixed by dragging). */
+function ManyChips({ use, opts, mine, eye, editable, put, eyeSel }: { use: FieldUse; opts: Opt[]; mine: Val[]; eye: string | null; editable: boolean; put: (v: Val[]) => void; eyeSel: React.ReactNode }) {
+  const { canArrange } = useContext(CaseLists);
+  const used = useFrequent(use.field, 60, opts.length > 3);
+  const on = new Set(mine.map((v) => v.code));
+  return (
+    <span className="row tight" style={{ alignItems: 'flex-start' }}>
+      <OrderedChips
+        field={use.field}
+        items={byUse(opts, used.data?.options)}
+        complete
+        canArrange={!!canArrange && editable && opts.length > 3}
+        disabled={!editable}
+        isOn={(c) => on.has(c)}
+        onToggle={(c) => put(on.has(c) ? mine.filter((v) => v.code !== c) : [...mine, { field: use.field, code: c, eye }])}
+      />
+      {eyeSel}
+    </span>
+  );
 }
 
 /** Type to search a long master list; Enter on no match keeps the typed words as text. */

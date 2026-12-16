@@ -68,6 +68,16 @@ const OccupationSet = z.object({ codes: z.array(z.string().regex(OCC_CODE)).max(
 const OCC_EDITORS = [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx];
 
 const PinRequest = z.object({ field: z.string().regex(/^[A-Z]+-\d{2}$/), code: z.string().regex(/^[A-Z]+-\d{2}-\d{3}$/), pin: z.boolean() });
+/** Order of a field's ready tick list ("bunch"): most used first (auto) or a fixed order set by dragging. */
+type BunchOrder = Record<string, { mode: 'used' | 'fixed'; codes: string[]; by?: string; at?: string }>;
+const BunchOrderRequest = z.object({
+  field: z.string().regex(/^[A-Z]+-\d{2}$/),
+  mode: z.enum(['used', 'fixed']),
+  codes: z.array(z.string().regex(/^[A-Z]+-\d{2}-\d{3}$/)).max(120),
+});
+/** Anyone who writes the case paper can arrange its tick lists, for the whole clinic. */
+const ORDER_EDITORS = [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx];
+
 const OccupationRequest = z.object({ label: z.string().trim().min(2).max(80) });
 
 export function registryRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -85,6 +95,20 @@ export function registryRoutes(app: FastifyInstance, ctx: AppContext) {
     await putSetting(ctx.db, 'quick-pins', after);
     await logActivity(ctx.db, actorOf(req), { action: body.pin ? 'lists.pin' : 'lists.unpin', entity: 'setting', entityId: 'quick-pins', section: SECTION.examination, before: before[body.field] ?? [], after: after[body.field] });
     return { groups: await quickPicks(ctx.db) };
+  });
+
+  app.get('/api/lists/bunch-order', { preHandler: requireLogin }, async () => ({ orders: (await getSetting<BunchOrder>(ctx.db, 'bunch-order')) ?? {} }));
+
+  app.put('/api/lists/bunch-order', { preHandler: requireAny(ORDER_EDITORS, 'edit') }, async (req) => {
+    const body = parse(BunchOrderRequest, req.body);
+    const codes = [...new Set(body.codes)];
+    const bad = codes.find((c) => !c.startsWith(`${body.field}-`));
+    if (bad) throw new HttpError(400, `${bad} is not an option of ${body.field}`);
+    const before = (await getSetting<BunchOrder>(ctx.db, 'bunch-order')) ?? {};
+    const after: BunchOrder = { ...before, [body.field]: { mode: body.mode, codes, by: req.user!.displayName, at: new Date().toISOString() } };
+    await putSetting(ctx.db, 'bunch-order', after);
+    await logActivity(ctx.db, actorOf(req), { action: 'lists.bunch_order', entity: 'setting', entityId: 'bunch-order', section: SECTION.examination, before: before[body.field] ?? null, after: after[body.field] });
+    return { orders: after };
   });
 
   app.get('/api/lists/occupations', { preHandler: requireLogin }, async () => ({ occupations: await occupations(ctx.db), vehicles: await coreItems(ctx.db, 'OCV') }));

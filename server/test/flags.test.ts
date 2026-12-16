@@ -117,3 +117,14 @@ describe('bunch of most used options', () => {
     expect((await call(admin, 'GET', '/api/lists/frequent?field=bad')).statusCode).toBe(400);
   });
 });
+
+describe('bunch order', () => {
+  it('keeps a fixed order per field for the whole clinic', async () => {
+    expect((await call(admin, 'GET', '/api/lists/bunch-order')).json().orders).toEqual({});
+    const r = await call(optom, 'PUT', '/api/lists/bunch-order', { field: 'INV-01', mode: 'fixed', codes: ['INV-01-003', 'INV-01-001'] });
+    expect(r.statusCode).toBe(200);
+    const o = (await call(admin, 'GET', '/api/lists/bunch-order')).json().orders['INV-01'];
+    expect(o).toMatchObject({ mode: 'fixed', codes: ['INV-01-003', 'INV-01-001'], by: 'Om Optom' });
+    expect((await call(admin, 'PUT', '/api/lists/bunch-order', { field: 'INV-01', mode: 'fixed', codes: ['VIS-02-001'] })).statusCode).toBe(400);
+  });
+});
