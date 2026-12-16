@@ -19,6 +19,7 @@ import { BillsPage, NewBillPage, BillDetailPage } from './pages/Billing';
 import { SettingsPage } from './pages/Settings';
 import { ReportsPage } from './pages/Reports';
 import { PrintBillPage, PrintRxPage, PrintVisitPage } from './pages/Print';
+import { PrintEyeRxPage, PrintGlassesPage } from './pages/PrintEye';
 import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
 
@@ -49,6 +50,8 @@ function PrintRoutes() {
       <Route path="/print/visit/:id" element={<PrintVisitPage />} />
       <Route path="/print/rx/:id" element={<PrintRxPage />} />
       <Route path="/print/bill/:id" element={<PrintBillPage />} />
+      <Route path="/print/eye-rx/:id" element={<PrintEyeRxPage />} />
+      <Route path="/print/glasses/:id" element={<PrintGlassesPage />} />
     </Routes>
   );
 }
@@ -78,7 +81,7 @@ function Chrome({ user }: { user: SessionUser }) {
     if (lockedMsg) void signOut(lockedMsg);
   }, [lockedMsg]);
 
-  const clinical = canView(user, SECTION.examination) || canView(user, SECTION.diagnosisRx);
+  const clinical = [SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests].some((s) => canView(user, s));
   const links = [
     { to: '/', label: t('home'), show: true },
     { to: '/queue', label: t('queue'), show: canView(user, SECTION.queue) || clinical },

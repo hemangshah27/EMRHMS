@@ -7,21 +7,22 @@ import { seedLabels, useCasePaperLists, useCoreLists, useLabels } from '../lists
 import type { BillDetail } from './Billing';
 import { ageSex, type Patient } from './Patients';
 import type { Obs, VisitDetail } from './Visit';
+import { EyeExamPrint } from './PrintEye';
 
 /**
  * Print pages: A4 case paper, A4/A5 prescription, A4/A5 bill with receipts. They open in a new
  * tab without the menu bar and call the browser's print dialog once everything has loaded.
  */
 
-function useLetterhead() {
+export function useLetterhead() {
   return useQuery({ queryKey: ['letterhead'], queryFn: () => api<{ letterhead: LetterheadSettings }>('/api/settings/letterhead') });
 }
 
-function PageSize({ size }: { size: 'A4' | 'A5' }) {
+export function PageSize({ size }: { size: 'A4' | 'A5' }) {
   return <style>{`@page { size: ${size}; margin: ${size === 'A5' ? '8mm' : '12mm'}; } body { background: #fff; }`}</style>;
 }
 
-function AutoPrint({ ready }: { ready: boolean }) {
+export function AutoPrint({ ready }: { ready: boolean }) {
   useEffect(() => {
     if (!ready) return;
     const t = setTimeout(() => window.print(), 400);
@@ -37,7 +38,7 @@ function AutoPrint({ ready }: { ready: boolean }) {
   );
 }
 
-function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDoctor?: boolean }) {
+export function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDoctor?: boolean }) {
   if (!lh) return null;
   return (
     <header className="lh">
@@ -60,7 +61,7 @@ function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDoctor?: 
   );
 }
 
-function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
+export function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
   return (
     <div className="pt-line">
       <span>
@@ -73,7 +74,7 @@ function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
   );
 }
 
-function Footer({ lh, sign }: { lh?: LetterheadSettings; sign?: boolean }) {
+export function Footer({ lh, sign }: { lh?: LetterheadSettings; sign?: boolean }) {
   return (
     <footer className="pfoot">
       {sign && (
@@ -104,7 +105,7 @@ function valueText(use: FieldUse, rows: Obs[], label: (c: string | null) => stri
   }
 }
 
-function SectionPrint({ layout, obs, fieldNames, label }: { layout: SectionLayout; obs: Obs[]; fieldNames: Record<string, string>; label: (c: string | null) => string }) {
+export function SectionPrint({ layout, obs, fieldNames, label }: { layout: SectionLayout; obs: Obs[]; fieldNames: Record<string, string>; label: (c: string | null) => string }) {
   const byEntry = new Map<string, Obs[]>();
   for (const o of obs) byEntry.set(o.entryId, [...(byEntry.get(o.entryId) ?? []), o]);
   const entries = [...byEntry.values()].sort((a, b) => a[0]!.position - b[0]!.position);
@@ -151,7 +152,7 @@ function SectionPrint({ layout, obs, fieldNames, label }: { layout: SectionLayou
   );
 }
 
-function useVisitPrint(id: string | undefined) {
+export function useVisitPrint(id: string | undefined) {
   const lists = useCasePaperLists();
   const core = useCoreLists();
   const lh = useLetterhead();
@@ -178,12 +179,14 @@ export function PrintVisitPage() {
       {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
       {lists.data!.layout.map((s) => {
         const obs = observations.filter((o) => o.section === s.key);
-        if (!obs.length) return null;
+        const eyeBlock = s.key === 'HX' ? <EyeExamPrint key="eye" observations={observations} sections={sections} /> : null;
+        if (!obs.length) return eyeBlock;
         const meta = sections.find((x) => x.section === s.key);
         return (
           <div key={s.key}>
             <SectionPrint layout={s} obs={obs} fieldNames={fieldNames} label={label} />
             {meta && <div className="pby">By {meta.performedByName}, {fmtDate(meta.performedAt)}</div>}
+            {eyeBlock}
           </div>
         );
       })}

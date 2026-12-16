@@ -22,6 +22,13 @@
       "when": 1797419043298,
       "tag": "0002_core_platform",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0003_eye_tests_access",
+      "breakpoints": true
     }
   ]
 }
