@@ -70,3 +70,33 @@ H Home, Q Queue, P Patients, A Appointments, B Billing, R Reports, S Settings, U
 L Activity log, K Backups, Y My function keys. D, E and F are left to the browser. On the case paper,
 Alt + 1 to 9 jumps to a section (the number shows beside it in the section list), and the GP case paper
 now has the section list too.
+
+## Screen rules, patient timeline, family linking (16 Dec)
+
+**Screen rules (Z2 Settings > Rules).** CORE "Screen rules" RUL-001..013. Each rule belongs to a screen code,
+section and field, and is switched On / Off or given a number. Every new feature gets a rule, and any extra
+input it asks for applies only when its rule is on.
+
+**Patient timeline.** Arrival is when the patient joins the queue. Each area (CORE "Patient areas" ARE-01..10)
+has a start and end; an area shows only when its module is switched on, so pharmacy, optical and HMS plug in
+by a masters row. Call in starts Doctor, Complete ends it, opening the bill starts Billing and saving it ends
+it; other areas are picked in "Now at" (queue and case paper). Reports: RPT-24 each area and the bottleneck,
+RPT-32 live waiting badge (amber / red after RUL-011 / RUL-012 minutes), RPT-33 per staff member, RPT-34 peak
+hours, RPT-35 expected wait at reception (RUL-013), RPT-36 total visit time (CSV).
+
+**Family linking.** A mobile number already on file is a family, not a duplicate: registration lists the
+patients on it and one click on a relation (Form list FRL-01..14, relation to the main member) attaches the
+new patient and copies the address. The patient page shows the family, main member first, with "check-up due"
+for members not seen in a year.
+
+## Approved backlog (16 Dec) and PR plan
+
+PR 7 holds everything above. The rest goes in later PRs, in this order. Every item gets an on/off rule (RUL).
+
+| PR | Items | Status |
+|---|---|---|
+| A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | To do |
+| B. Front desk | QR token slip, quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, large text / high contrast | To do |
+| C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit | To do |
+| D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area | To do |
+| E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients | To do |
