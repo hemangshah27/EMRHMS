@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import type { HealthReport, SessionUser } from '@avc/shared';
 import { SECTION } from '@avc/shared';
 import { api } from './api';
@@ -11,6 +11,15 @@ import { UsersPage } from './pages/Users';
 import { MastersPage } from './pages/Masters';
 import { ActivityPage } from './pages/Activity';
 import { BackupsPage } from './pages/Backups';
+import { PatientsPage, NewPatientPage, PatientDetailPage } from './pages/Patients';
+import { QueuePage } from './pages/Queue';
+import { AppointmentsPage } from './pages/Appointments';
+import { VisitPage } from './pages/Visit';
+import { BillsPage, NewBillPage, BillDetailPage } from './pages/Billing';
+import { SettingsPage } from './pages/Settings';
+import { ReportsPage } from './pages/Reports';
+import { PrintBillPage, PrintRxPage, PrintVisitPage } from './pages/Print';
+import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
@@ -29,10 +38,28 @@ export function App() {
   if (setup.error) return <div className="center error">The server is not answering. Check that the server PC is on.</div>;
   if (!setup.data?.setupDone) return <SetupPage />;
   if (!me.data?.user) return <LoginPage />;
+  setLanguage(me.data.user.language);
   return <Shell user={me.data.user} />;
 }
 
+/** Print pages open in their own tab, without the menu bar. */
+function PrintRoutes() {
+  return (
+    <Routes>
+      <Route path="/print/visit/:id" element={<PrintVisitPage />} />
+      <Route path="/print/rx/:id" element={<PrintRxPage />} />
+      <Route path="/print/bill/:id" element={<PrintBillPage />} />
+    </Routes>
+  );
+}
+
 function Shell({ user }: { user: SessionUser }) {
+  const loc = useLocation();
+  if (loc.pathname.startsWith('/print/')) return <PrintRoutes />;
+  return <Chrome user={user} />;
+}
+
+function Chrome({ user }: { user: SessionUser }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [lockedMsg, setLockedMsg] = useState<string | null>(null);
@@ -51,12 +78,19 @@ function Shell({ user }: { user: SessionUser }) {
     if (lockedMsg) void signOut(lockedMsg);
   }, [lockedMsg]);
 
+  const clinical = canView(user, SECTION.examination) || canView(user, SECTION.diagnosisRx);
   const links = [
-    { to: '/', label: 'Home', show: true },
-    { to: '/users', label: 'Users and access', show: canView(user, SECTION.users) },
-    { to: '/masters', label: 'Masters', show: canView(user, SECTION.masters) },
-    { to: '/activity', label: 'Activity log', show: canView(user, SECTION.activityLog) },
-    { to: '/backups', label: 'Backups', show: canView(user, SECTION.backups) },
+    { to: '/', label: t('home'), show: true },
+    { to: '/queue', label: t('queue'), show: canView(user, SECTION.queue) || clinical },
+    { to: '/patients', label: t('patients'), show: canView(user, SECTION.registration) || clinical },
+    { to: '/appointments', label: t('appointments'), show: canView(user, SECTION.queue) },
+    { to: '/billing', label: t('billing'), show: canView(user, SECTION.billing) },
+    { to: '/reports', label: t('reports'), show: canView(user, SECTION.reports) },
+    { to: '/settings', label: t('settings'), show: canView(user, SECTION.settings) || canView(user, SECTION.billing) },
+    { to: '/users', label: t('users'), show: canView(user, SECTION.users) },
+    { to: '/masters', label: t('masters'), show: canView(user, SECTION.masters) },
+    { to: '/activity', label: t('activity'), show: canView(user, SECTION.activityLog) },
+    { to: '/backups', label: t('backups'), show: canView(user, SECTION.backups) },
   ];
 
   return (
@@ -75,7 +109,7 @@ function Shell({ user }: { user: SessionUser }) {
         <span className="who">
           {user.displayName}
           <button className="link" onClick={() => signOut()} title="Keep this screen for the next person and sign in as someone else">
-            Switch user
+            {t('switchUser')}
           </button>
         </span>
       </header>
@@ -87,6 +121,17 @@ function Shell({ user }: { user: SessionUser }) {
       <main>
         <Routes>
           <Route path="/" element={<HomePage user={user} status={status.data} />} />
+          <Route path="/patients" element={<PatientsPage me={user} />} />
+          <Route path="/patients/new" element={<NewPatientPage />} />
+          <Route path="/patients/:id" element={<PatientDetailPage me={user} />} />
+          <Route path="/queue" element={<QueuePage me={user} />} />
+          <Route path="/appointments" element={<AppointmentsPage me={user} />} />
+          <Route path="/visits/:id" element={<VisitPage me={user} />} />
+          <Route path="/billing" element={<BillsPage me={user} />} />
+          <Route path="/billing/new" element={<NewBillPage />} />
+          <Route path="/billing/:id" element={<BillDetailPage me={user} />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/settings" element={<SettingsPage me={user} />} />
           <Route path="/users" element={<UsersPage me={user} />} />
           <Route path="/masters" element={<MastersPage me={user} />} />
           <Route path="/activity" element={<ActivityPage />} />

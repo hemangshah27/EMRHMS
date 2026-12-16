@@ -5,7 +5,7 @@ It runs on **one server PC inside the clinic**; every other PC opens it in Chrom
 clinic's own LAN or Wi-Fi. No internet is needed for daily work.
 
 The plan behind this code is the *AVC EMR technical plan* (milestones M0 to M6). This repository is
-at **milestone M0: foundations**.
+at **milestone M1: core platform** (M0 foundations are below it). The eye examination is M2.
 
 ## What M0 gives you
 
@@ -18,7 +18,19 @@ at **milestone M0: foundations**.
 | **Encrypted backups** | Nightly backup (the first of each month is kept as the monthly archive), AES-256-GCM encrypted, copied to a USB drive folder when it is plugged in, old files pruned, and a monthly automatic "does it open" check. A recovery key is printed at setup; with it a backup opens on a new PC, and without it nobody can open one. |
 | **First-run setup, sign-in, switch user, auto-lock** | Setup creates the clinic, the first admin and the backup key. "Switch user" keeps a shared PC usable by reception and the optometrist. Screens lock after 10 minutes without use. |
 
-Patient registration, the queue, the case paper and billing are **M1**.
+## What M1 adds
+
+| Part | What it does |
+| --- | --- |
+| **Patient registration** | Patient IDs like `AVC-26-000123` (clinic code, year, running number). The NetraClinix number is kept as the old ID and is searchable. Consent (CF-GEN-01) must be ticked to register. Possible duplicates (same mobile and name or birth date, or same old ID) are shown before saving. Age can be typed instead of a birth date. |
+| **Queue and appointments** | Today's queue with token numbers, Waiting / With doctor / Done. Appointments by day; an arrived appointment joins the queue. A new caller can be booked by name and mobile and registered on arrival. |
+| **GP case paper** | Complaints, vitals, history, diagnosis, investigations, medicines, advice and procedures, all built from the CORE masters. Every value is saved as a coded observation, and each section shows who did it and when. A correction never deletes: the old value is kept as cancelled. |
+| **Billing** | Bills from the clinic's price list (the BL-01 services of the switched-on modules), discounts with a reason, part payments with receipt numbers (`AVC/R/26/000001`), cancellation kept on record. Day summary report by payment method. |
+| **Prints** | A4 case paper, A5 or A4 prescription, A4 or A5 bill with receipts, on the clinic letterhead set in Settings. |
+| **Restore wizard** | Pick a backup (backup folder or USB drive), check it opens in a scratch copy, then restore with the printed recovery key and the word RESTORE. A safety backup of the current data is taken first. |
+| **Hindi and Gujarati** | Screen text follows each user's language. The translations are first drafts and need a check by a native speaker. |
+
+See [docs/m1-core-platform.md](docs/m1-core-platform.md) for details.
 
 ## Folders
 

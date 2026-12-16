@@ -118,6 +118,130 @@ export function BackupsPage({ me }: { me: SessionUser }) {
           </div>
         </div>
       )}
+      {editable && <RestoreWizard />}
+    </div>
+  );
+}
+
+type BackupFile = {
+  dir: string;
+  fileName: string;
+  bytes: number;
+  manifest: { createdAt: string; kind: string; counts: Record<string, number> } | null;
+  keyId: string | null;
+  error: string | null;
+};
+type CheckResult = { ok: boolean; createdAt: string; counts: Record<string, number>; mismatches: string[] };
+
+/**
+ * Restore wizard: 1 pick a backup file (backup folder or USB drive), 2 check it opens in a
+ * scratch copy without touching live data, 3 restore it over the live data with the printed
+ * recovery key. A safety backup of the current data is taken first.
+ */
+function RestoreWizard() {
+  const qc = useQueryClient();
+  const files = useQuery({ queryKey: ['backup-files'], queryFn: () => api<{ files: BackupFile[] }>('/api/backups/files') });
+  const [pick, setPick] = useState<BackupFile | null>(null);
+  const [key, setKey] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [msg, setMsg] = useState('');
+  const [check, setCheck] = useState<CheckResult | null>(null);
+  const doCheck = useMutation({
+    mutationFn: () => api<CheckResult>('/api/backups/restore-check', { body: { dir: pick!.dir, fileName: pick!.fileName, recoveryKey: key || undefined } }),
+    onSuccess: (r) => (setCheck(r), setMsg('')),
+    onError: (e) => setMsg(errorText(e)),
+  });
+  const doRestore = useMutation({
+    mutationFn: () =>
+      api<{ restoredFrom: string; safetyBackup: string | null; counts: Record<string, number> }>('/api/backups/restore', {
+        body: { dir: pick!.dir, fileName: pick!.fileName, recoveryKey: key, confirm },
+      }),
+    onSuccess: (r) => {
+      setMsg(`✓ Restored the data of ${fmtDate(r.restoredFrom)}.${r.safetyBackup ? ` The data from before the restore was saved first as ${r.safetyBackup}.` : ''} Everyone should sign in again.`);
+      setConfirm('');
+      void qc.invalidateQueries();
+    },
+    onError: (e) => setMsg(errorText(e)),
+  });
+  const counts = (c: Record<string, number>) =>
+    Object.entries(c)
+      .map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`)
+      .join(', ');
+
+  return (
+    <div className="card">
+      <h3>Restore from a backup</h3>
+      <p className="muted">
+        Use this after a PC failure, or to move to a new server PC. Step 1: pick a file. Step 2: check that it opens (live data is not touched). Step 3: restore. Restoring replaces all
+        current data, so a safety backup of the current data is taken first.
+      </p>
+      <table className="data small">
+        <thead>
+          <tr>
+            <th />
+            <th>Made on</th>
+            <th>Kind</th>
+            <th>Folder</th>
+            <th>Size</th>
+            <th>Holds</th>
+          </tr>
+        </thead>
+        <tbody>
+          {files.data?.files.map((f) => (
+            <tr key={f.dir + f.fileName} className={pick === f ? 'active click' : 'click'} onClick={() => (setPick(f), setCheck(null), setMsg(''))}>
+              <td>
+                <input type="radio" readOnly checked={pick?.dir === f.dir && pick?.fileName === f.fileName} />
+              </td>
+              <td>{f.manifest ? fmtDate(f.manifest.createdAt) : <span className="error">{f.error}</span>}</td>
+              <td>{f.manifest?.kind ?? ''}</td>
+              <td className="code">{f.dir}</td>
+              <td>{fmtBytes(f.bytes)}</td>
+              <td className="muted">{f.manifest ? counts(f.manifest.counts) : ''}</td>
+            </tr>
+          ))}
+          {files.data && !files.data.files.length && (
+            <tr>
+              <td colSpan={6} className="muted">
+                No backup files found. Plug in the USB drive with the backups and press Refresh.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <div className="row">
+        <button onClick={() => files.refetch()}>Refresh</button>
+      </div>
+      {pick && (
+        <>
+          <div className="row wrap">
+            <label className="grow">
+              Printed recovery key (needed for a file from another server PC, and always for step 3)
+              <input value={key} onChange={(e) => setKey(e.target.value)} placeholder="XXXX-XXXX-…" />
+            </label>
+            <button disabled={doCheck.isPending} onClick={() => doCheck.mutate()}>
+              {doCheck.isPending ? 'Checking…' : '2. Check it opens'}
+            </button>
+          </div>
+          {check && (
+            <p className={check.ok ? 'ok' : 'error'}>
+              {check.ok ? '✓ The backup opens and its contents match: ' : '✗ The backup opened but does not match its own list: '}
+              {check.ok ? counts(check.counts) : check.mismatches.join('; ')}
+            </p>
+          )}
+          {check?.ok && (
+            <div className="row wrap">
+              <label className="grow">
+                3. Type RESTORE to replace all current data with this backup
+                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              </label>
+              <button className="primary danger" disabled={confirm !== 'RESTORE' || !key || doRestore.isPending} onClick={() => doRestore.mutate()}>
+                {doRestore.isPending ? 'Restoring…' : 'Restore now'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {msg && <p className={msg.startsWith('✓') ? 'ok' : 'error'}>{msg}</p>}
     </div>
   );
 }

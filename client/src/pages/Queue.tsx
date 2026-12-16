@@ -1,0 +1,122 @@
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
+import { SECTION, VISIT_STATUS, type SessionUser } from '@avc/shared';
+import { api, errorText } from '../api';
+import { canEdit, canView } from '../App';
+import { t } from '../i18n';
+import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { ageSex } from './Patients';
+
+type Row = {
+  visit: { id: string; queueNo: number; status: string; reason: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
+  patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null };
+  doctorName: string | null;
+};
+
+const STATUS_CLASS: Record<string, string> = {
+  [VISIT_STATUS.waiting]: 'st-wait',
+  [VISIT_STATUS.engaged]: 'st-engaged',
+  [VISIT_STATUS.completed]: 'st-done',
+  [VISIT_STATUS.cancelled]: 'st-cancel',
+};
+
+export function QueuePage({ me }: { me: SessionUser }) {
+  const nav = useNavigate();
+  const lists = useCoreLists();
+  const [date, setDate] = useState('');
+  const [msg, setMsg] = useState('');
+  const [mine, setMine] = useState(false);
+  const q = useQuery({
+    queryKey: ['queue', date],
+    queryFn: () => api<{ date: string; visits: Row[] }>(`/api/queue${date ? `?date=${date}` : ''}`),
+    refetchInterval: 20_000,
+  });
+  if (lists.data) seedLabels([...lists.data.visitReasons, ...lists.data.visitStatuses, ...lists.data.visitModes]);
+  const status = async (id: string, s: string, reason?: string) => {
+    try {
+      await api(`/api/visits/${id}/status`, { body: { status: s, reason } });
+      void q.refetch();
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  const rows = (q.data?.visits ?? []).filter((r) => !mine || r.visit.doctorId === me.id || !r.visit.doctorId);
+  const count = (s: string) => q.data?.visits.filter((r) => r.visit.status === s).length ?? 0;
+  const mayCall = canEdit(me, SECTION.examination) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.queue);
+
+  return (
+    <div className="card">
+      <div className="row between wrap">
+        <h2>
+          {t('queue')} · {q.data?.date}
+        </h2>
+        <div className="row">
+          <span className="pill st-wait">
+            {t('waiting')} {count(VISIT_STATUS.waiting)}
+          </span>
+          <span className="pill st-engaged">
+            {t('withDoctor')} {count(VISIT_STATUS.engaged)}
+          </span>
+          <span className="pill st-done">
+            {t('done')} {count(VISIT_STATUS.completed)}
+          </span>
+          <label className="check">
+            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Mine only
+          </label>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+      </div>
+      {msg && <p className="error">{msg}</p>}
+      <table className="data">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>{t('name')}</th>
+            <th>{t('reason')}</th>
+            <th>{t('doctor')}</th>
+            <th>Status</th>
+            <th>Arrived</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.visit.id} className={STATUS_CLASS[r.visit.status]}>
+              <td className="big">{r.visit.queueNo}</td>
+              <td>
+                <strong>{r.patient.name}</strong> <span className="muted">{ageSex(r.patient)}</span>
+                <div className="code">{r.patient.patientNo}</div>
+              </td>
+              <td>
+                {labelOf(r.visit.reason)}
+                <div className="muted">{labelOf(r.visit.mode)}</div>
+              </td>
+              <td>{r.doctorName ?? '—'}</td>
+              <td>{labelOf(r.visit.status)}</td>
+              <td>{new Date(r.visit.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
+              <td className="actions">
+                {mayCall && r.visit.status === VISIT_STATUS.waiting && <button onClick={() => status(r.visit.id, VISIT_STATUS.engaged)}>{t('call')}</button>}
+                {(canView(me, SECTION.examination) || canView(me, SECTION.diagnosisRx)) && <button onClick={() => nav(`/visits/${r.visit.id}`)}>{t('caseP')}</button>}
+                {mayCall && r.visit.status === VISIT_STATUS.engaged && <button onClick={() => status(r.visit.id, VISIT_STATUS.completed)}>{t('complete')}</button>}
+                {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${r.patient.id}&visit=${r.visit.id}`)}>{t('bill')}</button>}
+                {canEdit(me, SECTION.queue) && r.visit.status === VISIT_STATUS.waiting && (
+                  <button
+                    className="link"
+                    onClick={() => {
+                      const reason = prompt('Why is this visit cancelled?');
+                      if (reason) void status(r.visit.id, VISIT_STATUS.cancelled, reason);
+                    }}
+                  >
+                    {t('cancel')}
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length === 0 && <p className="muted">Nobody in the queue yet. Register a patient or add one from their record.</p>}
+    </div>
+  );
+}

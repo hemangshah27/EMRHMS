@@ -14,6 +14,12 @@ import { masterRoutes } from './routes/masters.js';
 import { activityRoutes } from './routes/activity.js';
 import { backupRoutes } from './routes/backups.js';
 import { healthRoutes } from './routes/health.js';
+import { patientRoutes } from './routes/patients.js';
+import { visitRoutes } from './routes/visits.js';
+import { listRoutes } from './routes/lists.js';
+import { appointmentRoutes } from './routes/appointments.js';
+import { billingRoutes } from './routes/billing.js';
+import { settingsRoutes } from './routes/settings.js';
 
 export interface AppContext {
   db: Db;
@@ -61,12 +67,18 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   activityRoutes(app, ctx);
   backupRoutes(app, ctx);
   healthRoutes(app, ctx);
+  patientRoutes(app, ctx);
+  visitRoutes(app, ctx);
+  listRoutes(app, ctx);
+  appointmentRoutes(app, ctx);
+  billingRoutes(app, ctx);
+  settingsRoutes(app, ctx);
 
   // In production the server also serves the built browser app.
   if (existsSync(ctx.config.clientDistDir)) {
     await app.register(fastifyStatic, { root: ctx.config.clientDistDir, wildcard: false });
     app.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api/')) return reply.sendFile('index.html');
+      if (req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/assets/')) return reply.sendFile('index.html');
       return reply.status(404).send({ error: 'Not found' });
     });
   }

@@ -61,3 +61,11 @@ export function requireAccess(section: AccessSectionCode, action: AccessAction) 
 export async function requireLogin(req: FastifyRequest) {
   if (!req.user) throw new HttpError(401, 'Please sign in');
 }
+
+/** Route guard: signed in and has the action on at least one of the sections. */
+export function requireAny(sections: AccessSectionCode[], action: AccessAction) {
+  return async (req: FastifyRequest, _reply: FastifyReply) => {
+    if (!req.user) throw new HttpError(401, 'Please sign in');
+    if (!sections.some((s) => can(req.user, s, action))) throw new HttpError(403, `You do not have ${action} access to this section`);
+  };
+}

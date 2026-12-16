@@ -1,0 +1,471 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { SECTION, ageFrom, paiseToRupees, type SessionUser } from '@avc/shared';
+import { ApiError, api, errorText, fmtDate } from '../api';
+import { canEdit, canView } from '../App';
+import { t } from '../i18n';
+import { labelOf, seedLabels, useCoreLists } from '../lists';
+
+export type Patient = {
+  id: string;
+  patientNo: string;
+  oldId: string | null;
+  name: string;
+  nameLocal: string | null;
+  sex: string;
+  dob: string | null;
+  dobEstimated: boolean;
+  mobile: string | null;
+  altMobile: string | null;
+  address: string | null;
+  city: string | null;
+  bloodGroup: string | null;
+  referralType: string | null;
+  referredBy: string | null;
+  payerType: string | null;
+  allergies: string | null;
+  printLanguage: 'en' | 'hi' | 'gu';
+  consentAt: string | null;
+  createdAt: string;
+};
+
+export function ageSex(p: { dob: string | null; sex: string }) {
+  return `${p.dob ? ageFrom(p.dob) : '?'} y / ${p.sex}`;
+}
+
+export function PatientsPage({ me }: { me: SessionUser }) {
+  const [q, setQ] = useState('');
+  const nav = useNavigate();
+  const list = useQuery({
+    queryKey: ['patients', q],
+    queryFn: () => api<{ patients: Patient[] }>(`/api/patients?q=${encodeURIComponent(q)}`),
+  });
+  return (
+    <div className="card">
+      <div className="row between">
+        <h2>{t('patients')}</h2>
+        {canEdit(me, SECTION.registration) && (
+          <button className="primary" onClick={() => nav('/patients/new')}>
+            {t('newPatient')}
+          </button>
+        )}
+      </div>
+      <input className="wide" autoFocus placeholder={t('searchPatient')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <table className="data">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>{t('name')}</th>
+            <th>{t('age')}</th>
+            <th>{t('mobile')}</th>
+            <th>{t('city')}</th>
+            <th>{t('oldId')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.data?.patients.map((p) => (
+            <tr key={p.id} className="click" onClick={() => nav(`/patients/${p.id}`)}>
+              <td className="code">{p.patientNo}</td>
+              <td>
+                {p.name} {p.nameLocal && <span className="muted">({p.nameLocal})</span>}
+              </td>
+              <td>{ageSex(p)}</td>
+              <td>{p.mobile}</td>
+              <td>{p.city}</td>
+              <td className="code">{p.oldId}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {list.data?.patients.length === 0 && <p className="muted">{t('noResults')}</p>}
+    </div>
+  );
+}
+
+type Form = {
+  name: string;
+  nameLocal: string;
+  sex: string;
+  ageYears: string;
+  dob: string;
+  mobile: string;
+  altMobile: string;
+  address: string;
+  city: string;
+  bloodGroup: string;
+  referralType: string;
+  referredBy: string;
+  payerType: string;
+  allergies: string;
+  oldId: string;
+  printLanguage: string;
+};
+
+function toForm(p?: Patient): Form {
+  return {
+    name: p?.name ?? '',
+    nameLocal: p?.nameLocal ?? '',
+    sex: p?.sex ?? '',
+    ageYears: p?.dob && p.dobEstimated ? String(ageFrom(p.dob)) : '',
+    dob: p?.dob && !p.dobEstimated ? p.dob : '',
+    mobile: p?.mobile ?? '',
+    altMobile: p?.altMobile ?? '',
+    address: p?.address ?? '',
+    city: p?.city ?? '',
+    bloodGroup: p?.bloodGroup ?? '',
+    referralType: p?.referralType ?? '',
+    referredBy: p?.referredBy ?? '',
+    payerType: p?.payerType ?? 'PAY-01',
+    allergies: p?.allergies ?? '',
+    oldId: p?.oldId ?? '',
+    printLanguage: p?.printLanguage ?? 'en',
+  };
+}
+
+function toInput(f: Form) {
+  const n = (s: string) => (s.trim() ? s.trim() : null);
+  return {
+    name: f.name,
+    nameLocal: n(f.nameLocal),
+    sex: f.sex,
+    dob: n(f.dob),
+    ageYears: f.dob ? null : f.ageYears ? Number(f.ageYears) : null,
+    mobile: n(f.mobile),
+    altMobile: n(f.altMobile),
+    address: n(f.address),
+    city: n(f.city),
+    bloodGroup: n(f.bloodGroup),
+    referralType: n(f.referralType),
+    referredBy: n(f.referredBy),
+    payerType: n(f.payerType),
+    allergies: n(f.allergies),
+    oldId: n(f.oldId),
+    printLanguage: f.printLanguage,
+  };
+}
+
+function PatientFields({ f, set }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void }) {
+  const lists = useCoreLists();
+  return (
+    <div className="form-grid">
+      <label className="span2">
+        {t('name')} *
+        <input required autoFocus value={f.name} onChange={set('name')} />
+      </label>
+      <label className="span2">
+        {t('nameLocal')}
+        <input value={f.nameLocal} onChange={set('nameLocal')} />
+      </label>
+      <label>
+        {t('sex')} *
+        <select required value={f.sex} onChange={set('sex')}>
+          <option value="" />
+          <option value="M">{t('male')}</option>
+          <option value="F">{t('female')}</option>
+          <option value="O">{t('other')}</option>
+        </select>
+      </label>
+      <label>
+        {t('age')}
+        <input type="number" min={0} max={125} value={f.ageYears} onChange={set('ageYears')} disabled={!!f.dob} />
+      </label>
+      <label>
+        {t('dob')}
+        <input type="date" value={f.dob} onChange={set('dob')} />
+      </label>
+      <label>
+        Blood group
+        <select value={f.bloodGroup} onChange={set('bloodGroup')}>
+          <option value="" />
+          {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((b) => (
+            <option key={b}>{b}</option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t('mobile')}
+        <input inputMode="tel" value={f.mobile} onChange={set('mobile')} />
+      </label>
+      <label>
+        Other mobile
+        <input inputMode="tel" value={f.altMobile} onChange={set('altMobile')} />
+      </label>
+      <label className="span2">
+        {t('city')}
+        <input value={f.city} onChange={set('city')} />
+      </label>
+      <label className="span4">
+        {t('address')}
+        <input value={f.address} onChange={set('address')} />
+      </label>
+      <label>
+        Referral
+        <select value={f.referralType} onChange={set('referralType')}>
+          <option value="" />
+          {lists.data?.referralTypes.map((o) => (
+            <option key={o.code} value={o.code}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Referred by
+        <input value={f.referredBy} onChange={set('referredBy')} />
+      </label>
+      <label>
+        Payer
+        <select value={f.payerType} onChange={set('payerType')}>
+          {lists.data?.payerTypes.map((o) => (
+            <option key={o.code} value={o.code}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Prints in
+        <select value={f.printLanguage} onChange={set('printLanguage')}>
+          <option value="en">English</option>
+          <option value="hi">हिंदी</option>
+          <option value="gu">ગુજરાતી</option>
+        </select>
+      </label>
+      <label className="span2">
+        Allergies
+        <input value={f.allergies} onChange={set('allergies')} />
+      </label>
+      <label className="span2">
+        {t('oldId')}
+        <input value={f.oldId} onChange={set('oldId')} />
+      </label>
+    </div>
+  );
+}
+
+export function NewPatientPage() {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const lists = useCoreLists();
+  // From an appointment: ?appointment=<id>&name=&mobile= fills the form, and after registration
+  // the appointment is linked to the new patient and (if ticked) the patient joins the queue.
+  const [sp] = useSearchParams();
+  const appointmentId = sp.get('appointment');
+  const [f, setF] = useState<Form>(() => ({ ...toForm(), name: sp.get('name') ?? '', mobile: sp.get('mobile') ?? '' }));
+  const [consent, setConsent] = useState(false);
+  const [queue, setQueue] = useState(true);
+  const [reason, setReason] = useState('');
+  const [doctorId, setDoctorId] = useState('');
+  const [err, setErr] = useState('');
+  const [dups, setDups] = useState<{ id: string; patientNo: string; name: string; mobile: string | null; dob: string | null }[] | null>(null);
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+
+  const save = async (allowDuplicate = false) => {
+    setErr('');
+    try {
+      const r = await api<{ patient: Patient }>('/api/patients', {
+        body: {
+          patient: toInput(f),
+          consent,
+          allowDuplicate,
+          startVisit: queue && !appointmentId ? { reason: reason || null, doctorId: doctorId || null } : null,
+        },
+      });
+      if (appointmentId) {
+        await api(`/api/appointments/${appointmentId}/link`, { body: { patientId: r.patient.id } });
+        if (queue) await api(`/api/appointments/${appointmentId}/arrive`, { method: 'POST' });
+        void qc.invalidateQueries({ queryKey: ['appointments'] });
+      }
+      void qc.invalidateQueries({ queryKey: ['patients'] });
+      void qc.invalidateQueries({ queryKey: ['queue'] });
+      nav(queue ? '/queue' : `/patients/${r.patient.id}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setDups((e.data?.duplicates as typeof dups) ?? []);
+      } else setErr(errorText(e));
+    }
+  };
+
+  return (
+    <form
+      className="card"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <h2>{t('newPatient')}</h2>
+      <PatientFields f={f} set={set} />
+      <label className="check">
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}
+      </label>
+      <div className="row wrap">
+        <label className="check">
+          <input type="checkbox" checked={queue} onChange={(e) => setQueue(e.target.checked)} /> {t('addToQueue')}
+        </label>
+        {queue && (
+          <>
+            <select value={reason} onChange={(e) => setReason(e.target.value)}>
+              <option value="">{t('reason')}…</option>
+              {lists.data?.visitReasons.map((o) => (
+                <option key={o.code} value={o.code}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
+              <option value="">{t('doctor')}…</option>
+              {lists.data?.doctors.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+      </div>
+      {dups && (
+        <div className="banner">
+          <strong>This patient may already be registered:</strong>
+          <ul>
+            {dups.map((d) => (
+              <li key={d.id}>
+                <Link to={`/patients/${d.id}`}>
+                  {d.patientNo} {d.name}
+                </Link>{' '}
+                {d.mobile} {d.dob}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => save(true)}>
+            It is a different person: register anyway
+          </button>
+        </div>
+      )}
+      {err && <p className="error">{err}</p>}
+      <button className="primary" disabled={!consent}>
+        {t('register')}
+      </button>
+      {!consent && <span className="muted"> Tick the consent box to register.</span>}
+    </form>
+  );
+}
+
+type Detail = {
+  patient: Patient;
+  visits: { id: string; visitDate: string; queueNo: number; status: string; reason: string | null }[];
+  bills: { id: string; billNo: string; billDate: string; totalPaise: number; paidPaise: number; status: string }[];
+};
+
+export function PatientDetailPage({ me }: { me: SessionUser }) {
+  const { id } = useParams();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const lists = useCoreLists();
+  const d = useQuery({ queryKey: ['patient', id], queryFn: () => api<Detail>(`/api/patients/${id}`) });
+  const [edit, setEdit] = useState<Form | null>(null);
+  const [msg, setMsg] = useState('');
+  if (lists.data) seedLabels([...lists.data.visitReasons, ...lists.data.visitStatuses, ...lists.data.billStatuses, ...lists.data.referralTypes, ...lists.data.payerTypes]);
+  if (!d.data) return <div className="muted">…</div>;
+  const p = d.data.patient;
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setEdit({ ...edit!, [k]: e.target.value });
+
+  const addToQueue = async () => {
+    try {
+      await api('/api/visits', { body: { patientId: p.id } });
+      void qc.invalidateQueries({ queryKey: ['queue'] });
+      nav('/queue');
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  const saveEdit = async () => {
+    try {
+      await api(`/api/patients/${p.id}`, { method: 'PUT', body: toInput(edit!) });
+      setEdit(null);
+      setMsg(t('saved'));
+      void d.refetch();
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+
+  return (
+    <div>
+      <div className="card">
+        <div className="row between">
+          <div>
+            <h2>
+              {p.name} {p.nameLocal && <span className="muted">({p.nameLocal})</span>}
+            </h2>
+            <div>
+              <span className="code">{p.patientNo}</span> · {ageSex(p)} · {p.mobile ?? '—'} · {p.city ?? ''}
+              {p.oldId && (
+                <>
+                  {' '}
+                  · old ID <span className="code">{p.oldId}</span>
+                </>
+              )}
+            </div>
+            {p.allergies && <div className="error">Allergies: {p.allergies}</div>}
+            <div className="muted">
+              Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
+            </div>
+          </div>
+          <div className="row">
+            {canEdit(me, SECTION.queue) && <button onClick={addToQueue}>{t('addToQueue')}</button>}
+            {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${p.id}`)}>{t('newBill')}</button>}
+            {canEdit(me, SECTION.registration) && !edit && <button onClick={() => setEdit(toForm(p))}>Edit</button>}
+          </div>
+        </div>
+        {msg && <p className="muted">{msg}</p>}
+        {edit && (
+          <div>
+            <PatientFields f={edit} set={set} />
+            <div className="row">
+              <button className="primary" onClick={saveEdit}>
+                {t('save')}
+              </button>
+              <button onClick={() => setEdit(null)}>{t('cancel')}</button>
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="grid">
+        <div className="card">
+          <h3>Visits</h3>
+          <table className="data small">
+            <tbody>
+              {d.data.visits.map((v) => (
+                <tr key={v.id} className="click" onClick={() => nav(`/visits/${v.id}`)}>
+                  <td>{v.visitDate}</td>
+                  <td>#{v.queueNo}</td>
+                  <td>{labelOf(v.reason)}</td>
+                  <td>{labelOf(v.status)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {canView(me, SECTION.billing) && (
+          <div className="card">
+            <h3>Bills</h3>
+            <table className="data small">
+              <tbody>
+                {d.data.bills.map((b) => (
+                  <tr key={b.id} className="click" onClick={() => nav(`/billing/${b.id}`)}>
+                    <td className="code">{b.billNo}</td>
+                    <td>{b.billDate}</td>
+                    <td>₹ {paiseToRupees(b.totalPaise)}</td>
+                    <td>{labelOf(b.status)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

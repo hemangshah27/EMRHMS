@@ -1,0 +1,327 @@
+import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useParams, useSearchParams } from 'react-router-dom';
+import { isRepeat, paiseToRupees, type FieldUse, type LetterheadSettings, type SectionLayout } from '@avc/shared';
+import { api, fmtDate } from '../api';
+import { seedLabels, useCasePaperLists, useCoreLists, useLabels } from '../lists';
+import type { BillDetail } from './Billing';
+import { ageSex, type Patient } from './Patients';
+import type { Obs, VisitDetail } from './Visit';
+
+/**
+ * Print pages: A4 case paper, A4/A5 prescription, A4/A5 bill with receipts. They open in a new
+ * tab without the menu bar and call the browser's print dialog once everything has loaded.
+ */
+
+function useLetterhead() {
+  return useQuery({ queryKey: ['letterhead'], queryFn: () => api<{ letterhead: LetterheadSettings }>('/api/settings/letterhead') });
+}
+
+function PageSize({ size }: { size: 'A4' | 'A5' }) {
+  return <style>{`@page { size: ${size}; margin: ${size === 'A5' ? '8mm' : '12mm'}; } body { background: #fff; }`}</style>;
+}
+
+function AutoPrint({ ready }: { ready: boolean }) {
+  useEffect(() => {
+    if (!ready) return;
+    const t = setTimeout(() => window.print(), 400);
+    return () => clearTimeout(t);
+  }, [ready]);
+  return (
+    <div className="print-tools">
+      <button className="primary" onClick={() => window.print()}>
+        Print
+      </button>
+      <button onClick={() => window.close()}>Close</button>
+    </div>
+  );
+}
+
+function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDoctor?: boolean }) {
+  if (!lh) return null;
+  return (
+    <header className="lh">
+      <div>
+        <div className="lh-name">{lh.clinicName}</div>
+        {lh.tagline && <div className="lh-tag">{lh.tagline}</div>}
+        {lh.address && <div>{lh.address}</div>}
+        <div>
+          {[lh.phone && `Ph ${lh.phone}`, lh.email, lh.registrationNo && `Reg. ${lh.registrationNo}`, lh.gstin && `GSTIN ${lh.gstin}`].filter(Boolean).join(' · ')}
+        </div>
+      </div>
+      {showDoctor && lh.doctorName && (
+        <div className="lh-doc">
+          <div className="lh-name small">Dr {lh.doctorName}</div>
+          {lh.doctorQualification && <div>{lh.doctorQualification}</div>}
+          {lh.doctorRegNo && <div>Reg. No. {lh.doctorRegNo}</div>}
+        </div>
+      )}
+    </header>
+  );
+}
+
+function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
+  return (
+    <div className="pt-line">
+      <span>
+        <b>{p.name}</b> {p.nameLocal && <>({p.nameLocal})</>} · {ageSex(p)}
+      </span>
+      <span>ID {p.patientNo}</span>
+      {p.mobile && <span>Mob {p.mobile}</span>}
+      {extra && <span>{extra}</span>}
+    </div>
+  );
+}
+
+function Footer({ lh, sign }: { lh?: LetterheadSettings; sign?: boolean }) {
+  return (
+    <footer className="pfoot">
+      {sign && (
+        <div className="sign">
+          <div>Signature</div>
+          {lh?.doctorName && <div>Dr {lh.doctorName}</div>}
+        </div>
+      )}
+      {lh?.footer && <div className="muted small">{lh.footer}</div>}
+    </footer>
+  );
+}
+
+/** Words for one field's saved values in one entry. */
+function valueText(use: FieldUse, rows: Obs[], label: (c: string | null) => string): string {
+  const mine = rows.filter((o) => o.fieldCode === use.field);
+  if (!mine.length) return '';
+  const eye = mine[0]?.eye ? ` (${mine[0].eye})` : '';
+  switch (use.kind) {
+    case 'number-per-option':
+      return mine.map((o) => `${label(o.valueCode).replace(/\s*\([^)]*\)\s*$/, '')} ${o.valueNum ?? ''}${o.unit ? ` ${o.unit}` : ''}`).join(', ');
+    case 'text-per-option':
+      return mine.map((o) => `${label(o.valueCode)}: ${o.valueText ?? ''}`).join('; ');
+    case 'number-unit':
+      return `${mine[0]?.valueNum ?? ''} ${label(mine[0]?.valueCode ?? null)}`.trim();
+    default:
+      return mine.map((o) => (o.valueCode ? label(o.valueCode) : o.valueText ?? '')).join(', ') + eye;
+  }
+}
+
+function SectionPrint({ layout, obs, fieldNames, label }: { layout: SectionLayout; obs: Obs[]; fieldNames: Record<string, string>; label: (c: string | null) => string }) {
+  const byEntry = new Map<string, Obs[]>();
+  for (const o of obs) byEntry.set(o.entryId, [...(byEntry.get(o.entryId) ?? []), o]);
+  const entries = [...byEntry.values()].sort((a, b) => a[0]!.position - b[0]!.position);
+  return (
+    <section className="psec">
+      <h4>{layout.title}</h4>
+      {layout.items.map((item, n) => {
+        if (isRepeat(item)) {
+          const fields = new Set(item.parts.map((p) => p.field));
+          const rows = entries.filter((e) => e.some((o) => fields.has(o.fieldCode)));
+          if (!rows.length) return null;
+          return (
+            <table key={n} className="ptable">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  {item.parts.map((p) => (
+                    <th key={p.field}>{p.label ?? fieldNames[p.field] ?? p.field}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={i}>
+                    <td>{i + 1}</td>
+                    {item.parts.map((p) => (
+                      <td key={p.field}>{valueText(p, r, label)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }
+        const text = valueText(item, obs.filter((o) => !layout.items.some((x) => isRepeat(x) && x.parts.some((p) => p.field === o.fieldCode))), label);
+        if (!text) return null;
+        return (
+          <div key={n} className="pline">
+            <span className="pl">{item.label ?? fieldNames[item.field] ?? item.field}:</span> {text}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function useVisitPrint(id: string | undefined) {
+  const lists = useCasePaperLists();
+  const core = useCoreLists();
+  const lh = useLetterhead();
+  const d = useQuery({ queryKey: ['visit', id], queryFn: () => api<VisitDetail>(`/api/visits/${id}`) });
+  if (lists.data) seedLabels(lists.data.options);
+  if (core.data) seedLabels(core.data.visitReasons);
+  const label = useLabels(d.data?.observations.map((o) => o.valueCode) ?? []);
+  const fieldNames = Object.fromEntries((lists.data?.fields ?? []).map((f) => [f.fieldCode, f.field]));
+  return { lists, lh, d, label, fieldNames, ready: Boolean(lists.data && lh.data && d.data) };
+}
+
+export function PrintVisitPage() {
+  const { id } = useParams();
+  const { lists, lh, d, label, fieldNames, ready } = useVisitPrint(id);
+  if (!ready) return <div className="muted">…</div>;
+  const { visit, patient, observations, sections } = d.data!;
+  return (
+    <div className="paper A4">
+      <PageSize size="A4" />
+      <AutoPrint ready={ready} />
+      <Letterhead lh={lh.data?.letterhead} showDoctor />
+      <h3 className="ptitle">Case paper</h3>
+      <PatientLine p={patient} extra={`Visit ${visit.visitDate} · #${visit.queueNo}${d.data!.doctorName ? ` · Dr ${d.data!.doctorName}` : ''}`} />
+      {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
+      {lists.data!.layout.map((s) => {
+        const obs = observations.filter((o) => o.section === s.key);
+        if (!obs.length) return null;
+        const meta = sections.find((x) => x.section === s.key);
+        return (
+          <div key={s.key}>
+            <SectionPrint layout={s} obs={obs} fieldNames={fieldNames} label={label} />
+            {meta && <div className="pby">By {meta.performedByName}, {fmtDate(meta.performedAt)}</div>}
+          </div>
+        );
+      })}
+      <Footer lh={lh.data?.letterhead} sign />
+    </div>
+  );
+}
+
+/** Prescription: diagnosis, medicines, advice. A5 by default, A4 with ?size=A4. */
+export function PrintRxPage() {
+  const { id } = useParams();
+  const [sp] = useSearchParams();
+  const size = sp.get('size') === 'A4' ? 'A4' : 'A5';
+  const { lists, lh, d, label, fieldNames, ready } = useVisitPrint(id);
+  if (!ready) return <div className="muted">…</div>;
+  const { visit, patient, observations } = d.data!;
+  const keys = ['DX', 'RX', 'ADV'];
+  return (
+    <div className={`paper ${size}`}>
+      <PageSize size={size} />
+      <AutoPrint ready={ready} />
+      <Letterhead lh={lh.data?.letterhead} showDoctor />
+      <PatientLine p={patient} extra={`Date ${visit.visitDate}`} />
+      {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
+      <div className="rx">℞</div>
+      {lists.data!.layout
+        .filter((s) => keys.includes(s.key))
+        .map((s) => {
+          const obs = observations.filter((o) => o.section === s.key);
+          return obs.length ? <SectionPrint key={s.key} layout={s} obs={obs} fieldNames={fieldNames} label={label} /> : null;
+        })}
+      <Footer lh={lh.data?.letterhead} sign />
+    </div>
+  );
+}
+
+export function PrintBillPage() {
+  const { id } = useParams();
+  const [sp] = useSearchParams();
+  const size = sp.get('size') === 'A5' ? 'A5' : 'A4';
+  const lh = useLetterhead();
+  const core = useCoreLists();
+  const d = useQuery({ queryKey: ['bill', id], queryFn: () => api<BillDetail>(`/api/bills/${id}`) });
+  const label = useLabels([...(d.data?.payments.map((p) => p.method) ?? []), d.data?.bill.status]);
+  if (core.data) seedLabels([...core.data.paymentMethods, ...core.data.billStatuses]);
+  const ready = Boolean(lh.data && d.data);
+  if (!ready) return <div className="muted">…</div>;
+  const { bill, items, payments, patient } = d.data!;
+  const rs = (p: number) => `₹ ${paiseToRupees(p)}`;
+  return (
+    <div className={`paper ${size}`}>
+      <PageSize size={size} />
+      <AutoPrint ready={ready} />
+      <Letterhead lh={lh.data?.letterhead} />
+      <h3 className="ptitle">{bill.cancelReason ? 'Bill (CANCELLED)' : 'Bill'}</h3>
+      <PatientLine p={patient} extra={`Bill ${bill.billNo} · ${bill.billDate}`} />
+      <table className="ptable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Service</th>
+            <th className="right">Qty</th>
+            <th className="right">Rate</th>
+            <th className="right">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((it, i) => (
+            <tr key={it.id}>
+              <td>{i + 1}</td>
+              <td>{it.description}</td>
+              <td className="right">{it.qty}</td>
+              <td className="right">{rs(it.ratePaise)}</td>
+              <td className="right">{rs(it.amountPaise)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colSpan={4} className="right">
+              Subtotal
+            </td>
+            <td className="right">{rs(bill.subtotalPaise)}</td>
+          </tr>
+          {bill.discountPaise > 0 && (
+            <tr>
+              <td colSpan={4} className="right">
+                Discount{bill.discountReason ? ` (${bill.discountReason})` : ''}
+              </td>
+              <td className="right">− {rs(bill.discountPaise)}</td>
+            </tr>
+          )}
+          <tr>
+            <td colSpan={4} className="right">
+              <b>Total</b>
+            </td>
+            <td className="right">
+              <b>{rs(bill.totalPaise)}</b>
+            </td>
+          </tr>
+          <tr>
+            <td colSpan={4} className="right">
+              Paid
+            </td>
+            <td className="right">{rs(bill.paidPaise)}</td>
+          </tr>
+          {bill.totalPaise - bill.paidPaise > 0 && !bill.cancelReason && (
+            <tr>
+              <td colSpan={4} className="right">
+                Balance due
+              </td>
+              <td className="right">{rs(bill.totalPaise - bill.paidPaise)}</td>
+            </tr>
+          )}
+        </tfoot>
+      </table>
+      {payments.length > 0 && (
+        <>
+          <h4>Receipts</h4>
+          <table className="ptable">
+            <tbody>
+              {payments.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.receiptNo}</td>
+                  <td>{fmtDate(p.receivedAt)}</td>
+                  <td>
+                    {label(p.method)}
+                    {p.reference ? ` · ${p.reference}` : ''}
+                  </td>
+                  <td className="right">{rs(p.amountPaise)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {d.data!.createdByName && <div className="pby">Billed by {d.data!.createdByName}</div>}
+      <Footer lh={lh.data?.letterhead} />
+    </div>
+  );
+}
