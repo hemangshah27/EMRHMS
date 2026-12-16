@@ -3,6 +3,7 @@ import { buildMasterPack, runGate, resolveModuleFile, type GateResult, type Mast
 import { existsSync } from 'node:fs';
 import type { Db, Tx } from '../db/index.js';
 import {
+  chargeRate,
   masterCodeMap,
   masterField,
   masterItem,
@@ -161,6 +162,15 @@ export async function applyMasterPack(
         .set({ inCurrentPack: false })
         .where(and(eq(masterOption.local, false), notInArray(masterOption.optionCode, optionCodes)));
     }
+
+    // Starting price list from the masters' "Billing rates" sheets; a clinic's own rates are kept.
+    const rates = pack.sheets
+      .filter((x) => x.sheet === 'Billing rates')
+      .flatMap((x) => x.rows)
+      .map((r) => ({ code: r.data['Eye master code'], rate: r.data['Rate (Rs)'] }))
+      .filter((r): r is { code: string; rate: number | string | null } => typeof r.code === 'string' && optionCodes.includes(r.code))
+      .map((r) => ({ code: r.code, ratePaise: r.rate == null || r.rate === '' || isNaN(Number(r.rate)) ? null : Math.round(Number(r.rate) * 100) }));
+    if (rates.length) await tx.insert(chargeRate).values(rates).onConflictDoNothing();
 
     await tx.update(masterPack).set({ isCurrent: false });
     const gateStored = { ...gate, problems: gate.problems.slice(0, 500) };

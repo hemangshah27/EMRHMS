@@ -15,6 +15,13 @@
       "when": 1797417614925,
       "tag": "0001_activity_log_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797419043298,
+      "tag": "0002_core_platform",
+      "breakpoints": true
     }
   ]
 }

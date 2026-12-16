@@ -4,6 +4,7 @@ export class ApiError extends Error {
     public status: number,
     message: string,
     public details?: { path: string; message: string }[],
+    public data?: Record<string, unknown>,
   ) {
     super(message);
   }
@@ -27,7 +28,7 @@ export async function api<T>(path: string, opts: { method?: string; body?: unkno
     credentials: 'same-origin',
   });
   const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? res.statusText, data?.details);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? res.statusText, data?.details, data ?? undefined);
   return data as T;
 }
 

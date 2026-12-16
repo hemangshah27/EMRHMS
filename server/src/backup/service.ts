@@ -53,7 +53,10 @@ async function counts(db: Db): Promise<Record<string, number>> {
     SELECT
       (SELECT count(*) FROM app_user)::int AS users,
       (SELECT count(*) FROM activity_log)::int AS activity_entries,
-      (SELECT count(*) FROM master_option)::int AS master_options
+      (SELECT count(*) FROM master_option)::int AS master_options,
+      (SELECT count(*) FROM patient)::int AS patients,
+      (SELECT count(*) FROM visit)::int AS visits,
+      (SELECT count(*) FROM bill)::int AS bills
   `)) as unknown as Record<string, number>[];
   return rows[0] ?? {};
 }
@@ -88,7 +91,10 @@ export async function runBackup(db: Db, config: Config, kind: BackupKind, actor:
       counts: await counts(db),
       files: [],
     };
-    const fileName = `avc-${kind}-${stamp(now)}.avcbak`;
+    // Never reuse a name: two backups in the same second (e.g. the safety backup taken just
+    // before a restore) must not overwrite each other.
+    let fileName = `avc-${kind}-${stamp(now)}.avcbak`;
+    for (let n = 2; existsSync(join(config.backupDir, fileName)); n++) fileName = `avc-${kind}-${stamp(now)}-${n}.avcbak`;
     const out = join(config.backupDir, fileName);
     await encryptFile(dump, out, keyFile, manifest);
     const fileSha = await sha256File(out);

@@ -266,3 +266,260 @@ export const backupRun = pgTable('backup_run', {
   verifyNote: text('verify_note'),
   startedBy: uuid('started_by'),
 });
+
+/* ================================================================== M1: core platform */
+
+/** Running numbers per organisation, kind and year: patient IDs, bills, receipts. */
+export const numberSequence = pgTable(
+  'number_sequence',
+  {
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisation.id),
+    /** patient, bill, receipt */
+    kind: text('kind').notNull(),
+    /** Two-digit year, e.g. 26; 0 for sequences that never reset. */
+    year: integer('year').notNull(),
+    last: integer('last').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.organisationId, t.kind, t.year] })],
+);
+
+export const patient = pgTable(
+  'patient',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisation.id),
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branch.id),
+    /** e.g. AVC-26-000123 */
+    patientNo: text('patient_no').notNull().unique(),
+    /** Number in the old software (NetraClinix), so old files are still found. */
+    oldId: text('old_id'),
+    name: text('name').notNull(),
+    /** Name as written in Hindi or Gujarati script, if given. */
+    nameLocal: text('name_local'),
+    /** M, F or O */
+    sex: text('sex').notNull(),
+    dob: text('dob'),
+    /** true when only the age was known and dob was worked out from it */
+    dobEstimated: boolean('dob_estimated').notNull().default(false),
+    mobile: text('mobile'),
+    altMobile: text('alt_mobile'),
+    address: text('address'),
+    city: text('city'),
+    bloodGroup: text('blood_group'),
+    /** RFT-xx referral type */
+    referralType: text('referral_type'),
+    referredBy: text('referred_by'),
+    /** PAY-xx payer type */
+    payerType: text('payer_type'),
+    allergies: text('allergies'),
+    /** General consent at registration (CF-GEN-01). */
+    consentForm: text('consent_form'),
+    consentAt: timestamp('consent_at', { withTimezone: true }),
+    consentBy: uuid('consent_by'),
+    /** Language the patient prefers for prints: en, hi or gu. */
+    printLanguage: text('print_language').notNull().default('en'),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Records are never deleted; a duplicate or mistaken record is marked cancelled with a reason. */
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
+  },
+  (t) => [
+    index('patient_name_idx').on(t.name),
+    index('patient_mobile_idx').on(t.mobile),
+    index('patient_old_idx').on(t.oldId),
+  ],
+);
+
+export const appointment = pgTable(
+  'appointment',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    patientId: uuid('patient_id').references(() => patient.id),
+    /** For a caller who is not registered yet. */
+    name: text('name'),
+    mobile: text('mobile'),
+    doctorId: uuid('doctor_id').references(() => appUser.id),
+    startAt: timestamp('start_at', { withTimezone: true }).notNull(),
+    minutes: integer('minutes').notNull().default(10),
+    /** VIS-01 reason code */
+    reason: text('reason'),
+    note: text('note'),
+    /** APS-xx appointment status */
+    status: text('status').notNull().default('APS-01'),
+    visitId: uuid('visit_id'),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+  },
+  (t) => [index('appointment_start_idx').on(t.startAt)],
+);
+
+export const visit = pgTable(
+  'visit',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    /** Clinic-local date of the visit, yyyy-mm-dd. */
+    visitDate: text('visit_date').notNull(),
+    /** Token / queue number for the day, per branch. */
+    queueNo: integer('queue_no').notNull(),
+    /** VIS-01 reason for visit */
+    reason: text('reason'),
+    /** VIS-10 visit mode */
+    mode: text('mode').notNull().default('VIS-10-001'),
+    /** VIS-11 visit status (queue) */
+    status: text('status').notNull().default('VIS-11-002'),
+    doctorId: uuid('doctor_id').references(() => appUser.id),
+    appointmentId: uuid('appointment_id'),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+    calledAt: timestamp('called_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    cancelReason: text('cancel_reason'),
+  },
+  (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
+);
+
+/** Who filled each section of a visit, and when: the "performed by" line at the top of the section. */
+export const visitSection = pgTable(
+  'visit_section',
+  {
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    /** Master section code, e.g. VIS, HX, DX, RX, ADV */
+    section: text('section').notNull(),
+    performedBy: uuid('performed_by').notNull(),
+    performedByName: text('performed_by_name').notNull(),
+    performedAt: timestamp('performed_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid('updated_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }),
+    note: text('note'),
+  },
+  (t) => [primaryKey({ columns: [t.visitId, t.section] })],
+);
+
+/**
+ * Clinical findings as coded observations: one row per value. A medicine line or one complaint
+ * with its eye, duration and severity shares an entry id. Rows are never deleted: a corrected
+ * value cancels the old row (cancelled_at) and adds a new one.
+ */
+export const observation = pgTable(
+  'observation',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    section: text('section').notNull(),
+    fieldCode: text('field_code').notNull(),
+    /** Groups the values of one entry (one medicine line, one complaint). */
+    entryId: uuid('entry_id').notNull(),
+    /** Order of entries in the section. */
+    position: integer('position').notNull().default(0),
+    /** RE, LE, BE or null */
+    eye: text('eye'),
+    valueCode: text('value_code'),
+    valueNum: text('value_num'),
+    valueText: text('value_text'),
+    unit: text('unit'),
+    performedBy: uuid('performed_by').notNull(),
+    performedAt: timestamp('performed_at', { withTimezone: true }).notNull().defaultNow(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledBy: uuid('cancelled_by'),
+  },
+  (t) => [index('observation_visit_idx').on(t.visitId, t.section), index('observation_patient_field_idx').on(t.patientId, t.fieldCode)],
+);
+
+/** Clinic price list: rate per service code (BL-01 options). Seeded from the masters' Billing rates. */
+export const chargeRate = pgTable('charge_rate', {
+  code: text('code').primaryKey(),
+  /** Rupees in paise to avoid rounding errors. Null = entered on each bill. */
+  ratePaise: integer('rate_paise'),
+  active: boolean('active').notNull().default(true),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid('updated_by'),
+});
+
+export const bill = pgTable(
+  'bill',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    /** e.g. AVC/26/000045 */
+    billNo: text('bill_no').notNull().unique(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    visitId: uuid('visit_id').references(() => visit.id),
+    billDate: text('bill_date').notNull(),
+    /** PAY-xx */
+    payerType: text('payer_type'),
+    subtotalPaise: integer('subtotal_paise').notNull(),
+    /** BL-03 discount type */
+    discountType: text('discount_type'),
+    discountValue: text('discount_value'),
+    discountPaise: integer('discount_paise').notNull().default(0),
+    discountReason: text('discount_reason'),
+    totalPaise: integer('total_paise').notNull(),
+    paidPaise: integer('paid_paise').notNull().default(0),
+    /** BL-04 invoice status: Pending (due), Settled, Cancelled */
+    status: text('status').notNull(),
+    createdAt: createdAt(),
+    createdBy: uuid('created_by'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledBy: uuid('cancelled_by'),
+    cancelReason: text('cancel_reason'),
+  },
+  (t) => [index('bill_patient_idx').on(t.patientId), index('bill_date_idx').on(t.branchId, t.billDate)],
+);
+
+export const billItem = pgTable('bill_item', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  billId: uuid('bill_id')
+    .notNull()
+    .references(() => bill.id),
+  position: integer('position').notNull(),
+  /** BL-01 service code */
+  code: text('code').notNull(),
+  description: text('description').notNull(),
+  qty: integer('qty').notNull().default(1),
+  ratePaise: integer('rate_paise').notNull(),
+  amountPaise: integer('amount_paise').notNull(),
+});
+
+export const payment = pgTable(
+  'payment',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    billId: uuid('bill_id')
+      .notNull()
+      .references(() => bill.id),
+    /** e.g. R/26/000012 */
+    receiptNo: text('receipt_no').notNull().unique(),
+    /** BL-02 payment method */
+    method: text('method').notNull(),
+    amountPaise: integer('amount_paise').notNull(),
+    reference: text('reference'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    receivedBy: uuid('received_by'),
+  },
+  (t) => [index('payment_bill_idx').on(t.billId)],
+);

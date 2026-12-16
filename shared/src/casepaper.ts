@@ -1,0 +1,196 @@
+/**
+ * Layout of the core (GP) case paper. Every field and option comes from the CORE masters
+ * (Naming key + Master options); this file only says how they are grouped on screen.
+ * Specialty modules (eye exam, M2) add their own layouts the same way.
+ */
+import type { AccessSectionCode } from './access.js';
+
+export type FieldKind =
+  /** pick one option */
+  | 'one'
+  /** pick several options */
+  | 'many'
+  /** search a long list (medicines, diagnoses, complaints) */
+  | 'search'
+  /** each option is a parameter with its own number (vitals) */
+  | 'number-per-option'
+  /** each option is a parameter with its own short text (lifestyle) */
+  | 'text-per-option'
+  /** a number and a unit picked from the field's options (duration) */
+  | 'number-unit'
+  /** free text */
+  | 'text';
+
+export interface FieldUse {
+  field: string;
+  kind: FieldKind;
+  /** Show RE / LE / BE next to the value. */
+  eye?: boolean;
+  label?: string;
+}
+
+export interface RepeatGroup {
+  /** One row per entry, e.g. one complaint or one medicine line. */
+  repeat: true;
+  title: string;
+  parts: FieldUse[];
+}
+
+export interface SectionLayout {
+  /** Stored as visit_section.section and observation.section. */
+  key: string;
+  title: string;
+  access: AccessSectionCode;
+  items: (FieldUse | RepeatGroup)[];
+}
+
+export const CASE_PAPER: SectionLayout[] = [
+  {
+    key: 'VIS',
+    title: 'Visit and complaints',
+    access: 'ACS-04',
+    items: [
+      { field: 'VIS-01', kind: 'one' },
+      {
+        repeat: true,
+        title: 'Complaints',
+        parts: [
+          { field: 'VIS-02', kind: 'search', eye: true },
+          { field: 'VIS-04', kind: 'one', label: 'Since' },
+          { field: 'VIS-05', kind: 'one', label: 'Frequency' },
+          { field: 'VIS-06', kind: 'one', label: 'Severity' },
+        ],
+      },
+      { field: 'VIS-07', kind: 'many' },
+      { field: 'VIS-08', kind: 'many' },
+    ],
+  },
+  {
+    key: 'VIS-09',
+    title: 'Vitals',
+    access: 'ACS-04',
+    items: [{ field: 'VIS-09', kind: 'number-per-option' }],
+  },
+  {
+    key: 'HX',
+    title: 'History',
+    access: 'ACS-04',
+    items: [
+      { field: 'HX-02', kind: 'many' },
+      { field: 'HX-03', kind: 'many' },
+      { field: 'HX-04', kind: 'many' },
+      { field: 'HX-05', kind: 'many' },
+      { field: 'HX-08', kind: 'text-per-option' },
+    ],
+  },
+  {
+    key: 'DX',
+    title: 'Diagnosis',
+    access: 'ACS-05',
+    items: [
+      {
+        repeat: true,
+        title: 'Diagnoses',
+        parts: [
+          { field: 'DX-01', kind: 'search', eye: true },
+          { field: 'DX-02', kind: 'one', label: 'Status' },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'INV',
+    title: 'Investigations advised',
+    access: 'ACS-05',
+    items: [{ field: 'INV-01', kind: 'many' }],
+  },
+  {
+    key: 'RX',
+    title: 'Medicines',
+    access: 'ACS-05',
+    items: [
+      {
+        repeat: true,
+        title: 'Prescription',
+        parts: [
+          { field: 'RX-01', kind: 'search', eye: true },
+          { field: 'RX-02', kind: 'search', label: 'Dose' },
+          { field: 'RX-09', kind: 'one', label: 'Frequency' },
+          { field: 'RX-05', kind: 'number-unit', label: 'For' },
+          { field: 'RX-04', kind: 'one', label: 'Applied to' },
+          { field: 'RX-07', kind: 'many', label: 'Instructions' },
+        ],
+      },
+    ],
+  },
+  {
+    key: 'ADV',
+    title: 'Advice and follow-up',
+    access: 'ACS-05',
+    items: [
+      { field: 'ADV-01', kind: 'many' },
+      { field: 'ADV-06', kind: 'many' },
+      { field: 'ADV-02', kind: 'many' },
+      { field: 'ADV-03', kind: 'one' },
+      { field: 'ADV-04', kind: 'one' },
+      { field: 'ADV-05', kind: 'one' },
+      { field: 'ADV-07', kind: 'text' },
+    ],
+  },
+  {
+    key: 'SX',
+    title: 'Surgery and procedures',
+    access: 'ACS-05',
+    items: [
+      { field: 'SX-01', kind: 'one', eye: true },
+      { field: 'SX-02', kind: 'many', eye: true },
+      { field: 'SX-03', kind: 'one' },
+    ],
+  },
+];
+
+export function isRepeat(i: FieldUse | RepeatGroup): i is RepeatGroup {
+  return 'repeat' in i;
+}
+
+export function sectionFields(s: SectionLayout): FieldUse[] {
+  return s.items.flatMap((i) => (isRepeat(i) ? i.parts : [i]));
+}
+
+/** Fields whose options are sent with the form; 'search' fields are looked up as the user types. */
+export function prefetchFields(): string[] {
+  return [...new Set(CASE_PAPER.flatMap(sectionFields).filter((f) => f.kind !== 'search' && f.kind !== 'text').map((f) => f.field))];
+}
+
+export const EYES = ['RE', 'LE', 'BE'] as const;
+export type Eye = (typeof EYES)[number];
+
+/** Visit status codes (VIS-11) used by the queue. */
+export const VISIT_STATUS = {
+  booked: 'VIS-11-001',
+  waiting: 'VIS-11-002',
+  engaged: 'VIS-11-003',
+  completed: 'VIS-11-004',
+  cancelled: 'VIS-11-005',
+  noShow: 'VIS-11-006',
+} as const;
+
+/** Appointment status codes (APS). */
+export const APPOINTMENT_STATUS = {
+  booked: 'APS-01',
+  waiting: 'APS-02',
+  engaged: 'APS-03',
+  done: 'APS-04',
+  cancelled: 'APS-05',
+  noShow: 'APS-06',
+} as const;
+
+/** Invoice status codes (BL-04). */
+export const BILL_STATUS = {
+  pending: 'BL-04-002',
+  settled: 'BL-04-003',
+  cancelled: 'BL-04-004',
+} as const;
+
+/** Discount type codes (BL-03). */
+export const DISCOUNT = { none: 'BL-03-001', fixed: 'BL-03-002', percent: 'BL-03-003' } as const;

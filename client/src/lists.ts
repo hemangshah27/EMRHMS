@@ -1,0 +1,61 @@
+import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import type { SectionLayout } from '@avc/shared';
+import { api } from './api';
+
+export type Opt = { code: string; label: string; field?: string; module?: string };
+
+export type CoreLists = {
+  referralTypes: Opt[];
+  payerTypes: Opt[];
+  appointmentStatuses: Opt[];
+  visitReasons: Opt[];
+  visitModes: Opt[];
+  visitStatuses: Opt[];
+  paymentMethods: Opt[];
+  discountTypes: Opt[];
+  billStatuses: Opt[];
+  doctors: { id: string; name: string }[];
+};
+
+export function useCoreLists() {
+  return useQuery({ queryKey: ['lists', 'core'], queryFn: () => api<CoreLists>('/api/lists/core'), staleTime: 5 * 60_000 });
+}
+
+export type CasePaperLists = {
+  layout: SectionLayout[];
+  fields: { fieldCode: string; field: string; howRecorded: string | null; eye: string | null }[];
+  options: Opt[];
+};
+
+export function useCasePaperLists() {
+  return useQuery({ queryKey: ['lists', 'casepaper'], queryFn: () => api<CasePaperLists>('/api/lists/casepaper'), staleTime: 5 * 60_000 });
+}
+
+/** Labels for saved codes, including retired ones. Cached across screens. */
+const labelCache = new Map<string, string>();
+export function useLabels(codes: (string | null | undefined)[]) {
+  const [, force] = useState(0);
+  const need = [...new Set(codes.filter((c): c is string => !!c && !labelCache.has(c)))];
+  const key = need.sort().join(',');
+  useEffect(() => {
+    if (!need.length) return;
+    let live = true;
+    api<{ labels: Record<string, string> }>('/api/lists/labels', { body: { codes: need } }).then((r) => {
+      for (const c of need) labelCache.set(c, r.labels[c] ?? c);
+      if (live) force((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return (code: string | null | undefined) => (code ? labelCache.get(code) ?? code : '');
+}
+
+export function seedLabels(opts: Opt[]) {
+  for (const o of opts) labelCache.set(o.code, o.label);
+}
+
+export function labelOf(code: string | null | undefined) {
+  return code ? labelCache.get(code) ?? code : '';
+}

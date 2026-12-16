@@ -1,0 +1,224 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import {
+  CASE_PAPER,
+  CancelRequest,
+  CreateVisitRequest,
+  SECTION,
+  SaveSectionRequest,
+  VISIT_STATUS,
+  VisitStatusRequest,
+  sectionFields,
+} from '@avc/shared';
+import type { AppContext } from '../app.js';
+import type { DbOrTx } from '../db/index.js';
+import { appUser, appointment, observation, patient, visit, visitSection } from '../db/schema.js';
+import { logActivity } from '../audit/log.js';
+import { HttpError, actorOf, can, parse, requireAny } from '../http.js';
+import { nextNumber, todayLocal } from '../core/numbering.js';
+
+const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.billing] as const;
+
+export async function createVisit(
+  db: DbOrTx,
+  req: FastifyRequest,
+  v: { patientId: string; reason?: string | null; mode?: string | null; doctorId?: string | null; appointmentId?: string | null },
+) {
+  const me = req.user!;
+  const [p] = await db.select({ id: patient.id, cancelledAt: patient.cancelledAt }).from(patient).where(and(eq(patient.id, v.patientId), eq(patient.organisationId, me.organisationId)));
+  if (!p || p.cancelledAt) throw new HttpError(404, 'Patient not found');
+  const date = todayLocal();
+  const open = await db
+    .select({ id: visit.id })
+    .from(visit)
+    .where(and(eq(visit.patientId, v.patientId), eq(visit.visitDate, date), inArray(visit.status, [VISIT_STATUS.waiting, VISIT_STATUS.engaged])));
+  if (open.length) throw new HttpError(409, 'This patient is already in today\'s queue');
+  const queueNo = await nextNumber(db, me.organisationId, `queue:${me.branchId}`, Number(date.replace(/-/g, '')));
+  const [row] = await db
+    .insert(visit)
+    .values({
+      organisationId: me.organisationId,
+      branchId: me.branchId,
+      patientId: v.patientId,
+      visitDate: date,
+      queueNo,
+      reason: v.reason ?? null,
+      mode: v.mode ?? (v.appointmentId ? 'VIS-10-002' : 'VIS-10-001'),
+      status: VISIT_STATUS.waiting,
+      doctorId: v.doctorId ?? null,
+      appointmentId: v.appointmentId ?? null,
+      createdBy: me.id,
+    })
+    .returning();
+  if (v.appointmentId) await db.update(appointment).set({ status: 'APS-02', visitId: row!.id }).where(eq(appointment.id, v.appointmentId));
+  await logActivity(db, actorOf(req), { action: 'visit.create', entity: 'visit', entityId: row!.id, section: SECTION.queue, after: row });
+  return row!;
+}
+
+async function loadVisit(db: DbOrTx, id: string, orgId: string) {
+  const [v] = await db.select().from(visit).where(and(eq(visit.id, id), eq(visit.organisationId, orgId)));
+  if (!v) throw new HttpError(404, 'Visit not found');
+  return v;
+}
+
+type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
+const valKey = (entryId: string, v: Val) => [entryId, v.field, v.eye ?? '', v.code ?? '', v.num ?? '', v.text ?? '', v.unit ?? ''].join('\u0001');
+
+export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
+  app.get<{ Querystring: { date?: string } }>('/api/queue', { preHandler: requireAny([...CLINICAL], 'view') }, async (req) => {
+    const me = req.user!;
+    const date = req.query.date ?? todayLocal();
+    const rows = await ctx.db
+      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile }, doctorName: appUser.displayName })
+      .from(visit)
+      .innerJoin(patient, eq(patient.id, visit.patientId))
+      .leftJoin(appUser, eq(appUser.id, visit.doctorId))
+      .where(and(eq(visit.branchId, me.branchId), eq(visit.visitDate, date)))
+      .orderBy(asc(visit.queueNo));
+    return { date, visits: rows };
+  });
+
+  app.post('/api/visits', { preHandler: requireAny([SECTION.queue, SECTION.registration], 'edit') }, async (req) => {
+    const body = parse(CreateVisitRequest, req.body);
+    return { visit: await ctx.db.transaction((tx) => createVisit(tx, req, body)) };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/visits/:id/status', { preHandler: requireAny([SECTION.queue, SECTION.examination, SECTION.diagnosisRx], 'edit') }, async (req) => {
+    const body = parse(VisitStatusRequest, req.body);
+    if (!Object.values(VISIT_STATUS).includes(body.status as never)) throw new HttpError(400, 'Unknown visit status');
+    if (body.status === VISIT_STATUS.cancelled && !body.reason) throw new HttpError(400, 'Give a reason to cancel a visit');
+    return ctx.db.transaction(async (tx) => {
+      const before = await loadVisit(tx, req.params.id, req.user!.organisationId);
+      const now = new Date();
+      const [after] = await tx
+        .update(visit)
+        .set({
+          status: body.status,
+          ...(body.doctorId !== undefined && { doctorId: body.doctorId }),
+          ...(body.status === VISIT_STATUS.engaged && { calledAt: now, doctorId: body.doctorId ?? before.doctorId ?? req.user!.id }),
+          ...(body.status === VISIT_STATUS.completed && { completedAt: now }),
+          ...(body.status === VISIT_STATUS.cancelled && { cancelReason: body.reason }),
+        })
+        .where(eq(visit.id, before.id))
+        .returning();
+      if (before.appointmentId) {
+        const aps = { [VISIT_STATUS.engaged]: 'APS-03', [VISIT_STATUS.completed]: 'APS-04', [VISIT_STATUS.cancelled]: 'APS-05' }[body.status];
+        if (aps) await tx.update(appointment).set({ status: aps }).where(eq(appointment.id, before.appointmentId));
+      }
+      await logActivity(tx, actorOf(req), {
+        action: 'visit.status',
+        entity: 'visit',
+        entityId: before.id,
+        section: SECTION.queue,
+        before: { status: before.status, doctorId: before.doctorId },
+        after: { status: after!.status, doctorId: after!.doctorId, reason: body.reason ?? null },
+      });
+      return { visit: after };
+    });
+  });
+
+  /** The case paper: visit, patient, who filled each section, and the active values. */
+  app.get<{ Params: { id: string } }>('/api/visits/:id', { preHandler: requireAny([...CLINICAL], 'view') }, async (req) => {
+    const v = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
+    const [p] = await ctx.db.select().from(patient).where(eq(patient.id, v.patientId));
+    const sections = await ctx.db.select().from(visitSection).where(eq(visitSection.visitId, v.id));
+    const obs = await ctx.db
+      .select()
+      .from(observation)
+      .where(and(eq(observation.visitId, v.id), isNull(observation.cancelledAt)))
+      .orderBy(asc(observation.section), asc(observation.position), asc(observation.performedAt));
+    const [doctor] = v.doctorId ? await ctx.db.select({ name: appUser.displayName }).from(appUser).where(eq(appUser.id, v.doctorId)) : [];
+    await logActivity(ctx.db, actorOf(req), { action: 'visit.view', entity: 'visit', entityId: v.id, section: SECTION.examination });
+    return { visit: v, patient: p, doctorName: doctor?.name ?? null, sections, observations: obs };
+  });
+
+  /**
+   * Save one section. Values that are unchanged stay as they are (with their original
+   * "performed by"); removed or changed values are cancelled, never deleted; new values are added.
+   */
+  app.put<{ Params: { id: string; key: string } }>('/api/visits/:id/sections/:key', async (req) => {
+    if (!req.user) throw new HttpError(401, 'Please sign in');
+    const layout = CASE_PAPER.find((s) => s.key === req.params.key);
+    if (!layout) throw new HttpError(404, 'Unknown section');
+    if (!can(req.user, layout.access, 'edit')) throw new HttpError(403, 'You do not have edit access to this section');
+    const body = parse(SaveSectionRequest, req.body);
+    const allowed = new Set(sectionFields(layout).map((f) => f.field));
+    for (const e of body.entries) for (const v of e.values) if (!allowed.has(v.field)) throw new HttpError(400, `${v.field} does not belong to ${layout.title}`);
+    const me = req.user;
+
+    return ctx.db.transaction(async (tx) => {
+      const v = await loadVisit(tx, req.params.id, me.organisationId);
+      if (v.status === VISIT_STATUS.cancelled) throw new HttpError(409, 'This visit was cancelled');
+      const existing = await tx
+        .select()
+        .from(observation)
+        .where(and(eq(observation.visitId, v.id), eq(observation.section, layout.key), isNull(observation.cancelledAt)));
+      const existingByKey = new Map(existing.map((o) => [valKey(o.entryId, { field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit }), o]));
+
+      const keep = new Set<string>();
+      const toInsert: (typeof observation.$inferInsert)[] = [];
+      body.entries.forEach((e, position) => {
+        const entryId = e.entryId ?? randomUUID();
+        for (const val of e.values) {
+          const k = valKey(entryId, val);
+          const found = existingByKey.get(k);
+          if (found) {
+            keep.add(found.id);
+            if (found.position !== position) found.position = position; // reorder only
+          } else {
+            toInsert.push({
+              visitId: v.id,
+              patientId: v.patientId,
+              section: layout.key,
+              fieldCode: val.field,
+              entryId,
+              position,
+              eye: val.eye ?? null,
+              valueCode: val.code ?? null,
+              valueNum: val.num ?? null,
+              valueText: val.text ?? null,
+              unit: val.unit ?? null,
+              performedBy: me.id,
+            });
+          }
+        }
+      });
+      const cancel = existing.filter((o) => !keep.has(o.id));
+      const now = new Date();
+      if (cancel.length) {
+        await tx.update(observation).set({ cancelledAt: now, cancelledBy: me.id }).where(inArray(observation.id, cancel.map((o) => o.id)));
+      }
+      for (const o of existing.filter((x) => keep.has(x.id))) {
+        await tx.update(observation).set({ position: o.position }).where(eq(observation.id, o.id));
+      }
+      if (toInsert.length) await tx.insert(observation).values(toInsert);
+
+      const [sec] = await tx.select().from(visitSection).where(and(eq(visitSection.visitId, v.id), eq(visitSection.section, layout.key)));
+      if (!sec) {
+        await tx.insert(visitSection).values({ visitId: v.id, section: layout.key, performedBy: me.id, performedByName: me.displayName });
+      } else if (cancel.length || toInsert.length) {
+        await tx.update(visitSection).set({ updatedBy: me.id, updatedAt: now }).where(and(eq(visitSection.visitId, v.id), eq(visitSection.section, layout.key)));
+      }
+      if (cancel.length || toInsert.length) {
+        await logActivity(tx, actorOf(req), {
+          action: 'visit.section.save',
+          entity: 'visit',
+          entityId: v.id,
+          section: layout.access,
+          before: cancel.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit })),
+          after: toInsert.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit })),
+        });
+      }
+      return { added: toInsert.length, cancelled: cancel.length, kept: keep.size };
+    });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/visits/:id/cancel', { preHandler: requireAny([SECTION.queue], 'edit') }, async (req) => {
+    const { reason } = parse(CancelRequest, req.body);
+    const v = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
+    const [after] = await ctx.db.update(visit).set({ status: VISIT_STATUS.cancelled, cancelReason: reason }).where(eq(visit.id, v.id)).returning();
+    await logActivity(ctx.db, actorOf(req), { action: 'visit.cancel', entity: 'visit', entityId: v.id, section: SECTION.queue, before: { status: v.status }, after: { status: after!.status, reason } });
+    return { visit: after };
+  });
+}
