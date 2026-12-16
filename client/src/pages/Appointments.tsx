@@ -138,7 +138,13 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           <div className="row">
             <label>
               {t('time')}
-              <input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
+              <select value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} title="Point and turn the mouse wheel, or use the arrow keys">
+                {timeSlots(f.time).map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Minutes
@@ -180,4 +186,12 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
       )}
     </div>
   );
+}
+
+/** Appointment times every 5 minutes, 7 am to 10 pm (plus the saved time if it is off the grid). */
+function timeSlots(current: string): string[] {
+  const out: string[] = [];
+  for (let m = 7 * 60; m < 22 * 60; m += 5) out.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+  if (current && !out.includes(current)) out.push(current);
+  return out.sort();
 }

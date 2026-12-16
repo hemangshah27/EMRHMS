@@ -82,7 +82,7 @@ export function SetupPage() {
       </label>
       <label>
         Short code for patient IDs (2 to 6 letters, e.g. AVC)
-        <input required value={f.organisationCode} onChange={set('organisationCode')} maxLength={6} />
+        <input required autoComplete="off" spellCheck={false} value={f.organisationCode} onChange={set('organisationCode')} maxLength={6} />
       </label>
       <label>
         Branch name

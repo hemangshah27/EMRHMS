@@ -135,7 +135,7 @@ function Chrome({ user }: { user: SessionUser }) {
           <Route path="/billing" element={<BillsPage me={user} />} />
           <Route path="/billing/new" element={<NewBillPage />} />
           <Route path="/billing/:id" element={<BillDetailPage me={user} />} />
-          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/reports" element={<ReportsPage me={user} />} />
           <Route path="/settings" element={<SettingsPage me={user} />} />
           <Route path="/users" element={<UsersPage me={user} />} />
           <Route path="/masters" element={<MastersPage me={user} />} />

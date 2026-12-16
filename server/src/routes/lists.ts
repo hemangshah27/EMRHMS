@@ -3,7 +3,7 @@ import { and, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { CASE_PAPER, EYE_SECTIONS, SECTION, eyeFieldCodes, prefetchFields, sectionFields } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
-import { appUser, masterField, masterItem, masterModule, masterOption, userGrant } from '../db/schema.js';
+import { appUser, masterField, masterItem, masterModule, masterOption, observation, userGrant } from '../db/schema.js';
 import { HttpError, requireLogin } from '../http.js';
 
 /** Active users who may edit diagnosis and prescription (the clinic's doctors). */
@@ -176,6 +176,48 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
     for (const r of rows) labels[r.code] = r.label;
     for (const i of items) if (i.code) labels[i.code] ??= String((i.data as Record<string, unknown>)['Item'] ?? i.code);
     return { labels };
+  });
+
+  /**
+   * The "bunch" above a repeating list (complaints, diagnoses, medicines): the options this clinic
+   * picks most often for the field, most used first, filled up with the field's first options
+   * (the clinic's own NetraClinix and case-paper lists first, specialty items before general ones) while the clinic is new.
+   */
+  app.get<{ Querystring: { field?: string; limit?: string } }>('/api/lists/frequent', { preHandler: requireLogin }, async (req) => {
+    const field = String(req.query.field ?? '');
+    if (!/^[A-Z]+-\d{2}$/.test(field)) throw new HttpError(400, 'Give a field code');
+    const limit = Math.min(Math.max(Number(req.query.limit) || 24, 4), 60);
+    const modules = await enabledModules(ctx.db);
+    const used = await ctx.db
+      .select({ code: masterOption.optionCode, label: masterOption.labelEn, count: sql<number>`count(*)::int` })
+      .from(observation)
+      .innerJoin(masterOption, eq(masterOption.optionCode, observation.valueCode))
+      .where(and(eq(observation.fieldCode, field), sql`${observation.cancelledAt} is null`, eq(masterOption.status, 'Active'), inArray(masterOption.module, modules)))
+      .groupBy(masterOption.optionCode, masterOption.labelEn)
+      .orderBy(sql`count(*) desc`, asc(masterOption.optionCode))
+      .limit(limit);
+    const have = new Set(used.map((u) => u.code));
+    const fill =
+      used.length < limit
+        ? (
+            await ctx.db
+              .select({ code: masterOption.optionCode, label: masterOption.labelEn })
+              .from(masterOption)
+              .where(and(eq(masterOption.fieldCode, field), eq(masterOption.status, 'Active'), inArray(masterOption.module, modules)))
+              // the clinic's own lists first (NetraClinix, then gathered from its case papers),
+              // specialty items before general ones (eye drops before syringes in an eye clinic)
+              .orderBy(
+                sql`case ${masterOption.source} when 'NetraClinix' then 0 when 'AVC gathered data' then 1 else 2 end`,
+                sql`case when ${masterOption.module} = 'CORE' then 1 else 0 end`,
+                asc(masterOption.optionCode),
+              )
+              .limit(limit * 2)
+          )
+            .filter((o) => !have.has(o.code))
+            .slice(0, limit - used.length)
+            .map((o) => ({ ...o, count: 0 }))
+        : [];
+    return { options: [...used, ...fill] };
   });
 
   /** Small lists for registration, queue and billing. */

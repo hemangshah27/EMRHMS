@@ -9,7 +9,7 @@ import { labelOf, seedLabels, useCoreLists } from '../lists';
 import { ageSex } from './Patients';
 
 type Row = {
-  visit: { id: string; queueNo: number; status: string; reason: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
+  visit: { id: string; queueNo: number; status: string; reason: string | null; reasons?: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
   patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null };
   doctorName: string | null;
 };
@@ -89,7 +89,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
                 <div className="code">{r.patient.patientNo}</div>
               </td>
               <td>
-                {labelOf(r.visit.reason)}
+                {r.visit.reasons ? r.visit.reasons.split(',').map(labelOf).join(', ') : labelOf(r.visit.reason)}
                 <div className="muted">{labelOf(r.visit.mode)}</div>
               </td>
               <td>{r.doctorName ?? '—'}</td>

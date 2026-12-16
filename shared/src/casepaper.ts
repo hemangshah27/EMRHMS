@@ -31,6 +31,8 @@ export interface FieldUse {
   /** Show RE / LE / BE next to the value. */
   eye?: boolean;
   label?: string;
+  /** Faint help text inside the box, e.g. "how long, e.g. 3 days". */
+  hint?: string;
 }
 
 export interface RepeatGroup {
@@ -40,6 +42,11 @@ export interface RepeatGroup {
   parts: FieldUse[];
   /** 'family': a tick list of conditions, each ticked one opens relation chips (F, M, Bro ...) (M3). */
   display?: 'family';
+  /**
+   * Ready "bunch" of the clinic's most used options for the first field, ticked to add a line
+   * (user request 16 Dec 2026). Each user can switch it off for a plain list.
+   */
+  bunch?: string;
 }
 
 export interface SectionLayout {
@@ -56,15 +63,15 @@ export const CASE_PAPER: SectionLayout[] = [
     title: 'Visit and complaints',
     access: 'ACS-04',
     items: [
-      { field: 'VIS-01', kind: 'one' },
       {
         repeat: true,
         title: 'Complaints',
+        bunch: 'Common complaints',
         parts: [
-          { field: 'VIS-02', kind: 'search', eye: true },
-          { field: 'VIS-04', kind: 'one', label: 'Since' },
-          { field: 'VIS-05', kind: 'one', label: 'Frequency' },
-          { field: 'VIS-06', kind: 'one', label: 'Severity' },
+          { field: 'VIS-02', kind: 'search', eye: true, hint: 'complaint, e.g. blurred vision' },
+          { field: 'VIS-04', kind: 'one', label: 'Since', hint: 'how long' },
+          { field: 'VIS-05', kind: 'one', label: 'Frequency', hint: 'how often' },
+          { field: 'VIS-06', kind: 'one', label: 'Severity', hint: 'how bad' },
         ],
       },
       { field: 'VIS-07', kind: 'many' },
@@ -104,11 +111,12 @@ export const CASE_PAPER: SectionLayout[] = [
       {
         repeat: true,
         title: 'Diagnoses',
+        bunch: 'Common diagnoses',
         parts: [
-          { field: 'DX-01', kind: 'search', eye: true },
+          { field: 'DX-01', kind: 'search', eye: true, hint: 'diagnosis, e.g. cataract' },
           { field: 'ICD-10', kind: 'icd', label: 'ICD-10' },
           { field: 'GR', kind: 'grade', label: 'Grade' },
-          { field: 'DX-02', kind: 'one', label: 'Status' },
+          { field: 'DX-02', kind: 'one', label: 'Status', hint: 'provisional / final' },
         ],
       },
     ],
@@ -127,12 +135,13 @@ export const CASE_PAPER: SectionLayout[] = [
       {
         repeat: true,
         title: 'Prescription',
+        bunch: 'Common medicines',
         parts: [
-          { field: 'RX-01', kind: 'search', eye: true },
-          { field: 'RX-02', kind: 'search', label: 'Dose' },
-          { field: 'RX-09', kind: 'one', label: 'Frequency' },
+          { field: 'RX-01', kind: 'search', eye: true, hint: 'medicine name' },
+          { field: 'RX-02', kind: 'search', label: 'Dose', hint: 'dose, e.g. 1 drop' },
+          { field: 'RX-09', kind: 'one', label: 'Frequency', hint: 'how often' },
           { field: 'RX-05', kind: 'number-unit', label: 'For' },
-          { field: 'RX-04', kind: 'one', label: 'Applied to' },
+          { field: 'RX-04', kind: 'one', label: 'Applied to', hint: 'where' },
           { field: 'RX-07', kind: 'many', label: 'Instructions' },
         ],
       },
