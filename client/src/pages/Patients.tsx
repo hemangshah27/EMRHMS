@@ -39,7 +39,26 @@ export function ageSex(p: { dob: string | null; sex: string }) {
   return `${p.dob ? ageFrom(p.dob) : '?'} y / ${p.sex}`;
 }
 
+/**
+ * Patients: the new-patient form is always open beside the list (no button to press); the list
+ * searches as you type. Staff without registration access see the list only.
+ */
 export function PatientsPage({ me }: { me: SessionUser }) {
+  const list = <PatientList />;
+  if (!canEdit(me, SECTION.registration)) return list;
+  return (
+    <NewPatientPage
+      aside={
+        <div className="stack">
+          {list}
+          <UpcomingAppointments />
+        </div>
+      }
+    />
+  );
+}
+
+function PatientList() {
   const [q, setQ] = useState('');
   const nav = useNavigate();
   const list = useQuery({
@@ -48,15 +67,8 @@ export function PatientsPage({ me }: { me: SessionUser }) {
   });
   return (
     <div className="card">
-      <div className="row between">
-        <h2>{t('patients')}</h2>
-        {canEdit(me, SECTION.registration) && (
-          <button className="primary" onClick={() => nav('/patients/new')}>
-            {t('newPatient')}
-          </button>
-        )}
-      </div>
-      <input className="wide" autoFocus placeholder={t('searchPatient')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <h2>{t('patients')}</h2>
+      <input className="wide" placeholder={t('searchPatient')} value={q} onChange={(e) => setQ(e.target.value)} />
       <table className="data">
         <thead>
           <tr>
@@ -70,7 +82,7 @@ export function PatientsPage({ me }: { me: SessionUser }) {
         </thead>
         <tbody>
           {list.data?.patients.map((p) => (
-            <tr key={p.id} className="click" onClick={() => nav(`/patients/${p.id}`)}>
+            <tr key={p.id} className="click" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && nav(`/patients/${p.id}`)} onClick={() => nav(`/patients/${p.id}`)}>
               <td className="code">{p.patientNo}</td>
               <td>
                 {p.name} {p.nameLocal && <span className="muted">({p.nameLocal})</span>}
@@ -256,7 +268,7 @@ function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Fo
   );
 }
 
-export function NewPatientPage() {
+export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const lists = useCoreLists();
@@ -315,6 +327,7 @@ export function NewPatientPage() {
           ⇄ move form {side === 'form-left' ? 'right' : 'left'}
         </button>
       </div>
+      <div className="shortcuts">Point at a drop-down or date and turn the mouse wheel to choose · Enter / Tab next box · Shift+Tab back · arrows change a drop-down</div>
       <PatientFields f={f} set={set} compact setOcc={(codes) => setF({ ...f, occupation: codes })} />
       <label className="check">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}
@@ -366,7 +379,7 @@ export function NewPatientPage() {
       </button>
       {!consent && <span className="muted"> Tick the consent box to register.</span>}
     </form>
-    <UpcomingAppointments />
+    {aside ?? <UpcomingAppointments />}
     </div>
   );
 }

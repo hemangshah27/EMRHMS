@@ -13,6 +13,7 @@ import { ClinicalContext, GradePick } from '../clinical/GradePick';
 import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
 import { WheelInput, type ValueRange } from '../clinical/WheelInput';
 import { OrderedChips, byUse, useFrequent } from '../clinical/OrderedChips';
+import { changedByWheel } from '../wheel';
 import { api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { useEyeLists } from '../eye/common';
@@ -361,7 +362,7 @@ function SectionEditor(props: {
   );
 }
 
-const SHORTCUTS = 'Tab / → next box · Shift+Tab / ← back · ↑ ↓ line above / below · ↓↓ (twice) new line · Enter pick / next · Ctrl+Del remove line';
+const SHORTCUTS = 'Point + mouse wheel to choose · Tab / → next box · Shift+Tab / ← back · ↑ ↓ line above / below · ↓↓ (twice) new line · Enter pick / next · Ctrl+Del remove line';
 const FOCUSABLE = 'input:not([disabled]):not([type=checkbox]), select:not([disabled]), textarea:not([disabled])';
 
 /** Has this part of the row got a value? */
@@ -504,7 +505,7 @@ function RepeatEditor(props: {
             <tr key={line.i ?? 'new'} data-row={pos} className={line.i == null ? 'new-line' : ''}>
               {group.parts.map((p, col) => (
                 <td key={p.field} data-col={col}>
-                  <FieldInput use={p} values={line.values} opts={opts(p.field)} editable={editable} onChange={(v) => change(pos, line, col, v, Date.now() - lastKey.current < 400)} compact />
+                  <FieldInput use={p} values={line.values} opts={opts(p.field)} editable={editable} onChange={(v) => change(pos, line, col, v, Date.now() - lastKey.current < 400 || changedByWheel())} compact />
                 </td>
               ))}
               <td>

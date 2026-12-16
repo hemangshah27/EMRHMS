@@ -391,3 +391,4 @@ select.order-mode { font-size: 0.72rem; padding: 0.05rem 0.3rem; height: auto; w
 .chip.draggable { cursor: grab; }
 .chip.drop-here { box-shadow: -3px 0 0 #e8590c; }
 .chip .grip { color: #b0b8c2; font-size: 0.7rem; letter-spacing: -2px; margin-right: 0.1rem; }
+.stack { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
