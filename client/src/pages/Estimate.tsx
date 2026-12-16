@@ -8,6 +8,7 @@ import { usePrintWords } from '../clinical/Prints';
 import type { VisitDetail } from './Visit';
 import { AutoPrint, Footer, Letterhead, PageSize, PatientLine, useLetterhead, usePrintLang } from './Print';
 import { LangSwitch } from '../clinical/Prints';
+import { AddSelect } from '../clinical/AddSelect';
 
 type Line = { code?: string | null; label: string; qty: number; rate: number };
 type Estimate = { lang: PrintLang; surgery?: string | null; eye?: 'RE' | 'LE' | 'BE' | null; validDays: number; note?: string | null; lines: Line[]; total: number; by?: string; at?: string };
@@ -144,17 +145,11 @@ export function EstimatePage() {
           ))}
           <tr>
             <td colSpan={3}>
-              <select value="" onChange={(x) => x.target.value && add(x.target.value)}>
-                <option value="">+ Add from the price list…</option>
-                {services.data?.services
-                  .filter((s) => s.active)
-                  .map((s) => (
-                    <option key={s.code} value={s.code}>
-                      {s.label}
-                      {s.rate != null ? ` (₹ ${s.rate})` : ''}
-                    </option>
-                  ))}
-              </select>{' '}
+              <AddSelect
+                placeholder="+ Add from the price list…"
+                options={(services.data?.services ?? []).filter((s) => s.active).map((s) => ({ value: s.code, label: `${s.label}${s.rate != null ? ` (₹ ${s.rate})` : ''}` }))}
+                onAdd={add}
+              />{' '}
               <button className="small" onClick={() => set({ lines: [...e.lines, { code: null, label: '', qty: 1, rate: 0 }] })}>
                 + Own line (e.g. lens)
               </button>

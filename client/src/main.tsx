@@ -11,6 +11,11 @@ const queryClient = new QueryClient({
 });
 
 installFewerClicks();
+// Home-screen app (PWA): the service worker only runs on https:// or on the server PC itself
+// (browsers allow it only on a secure address). On plain http over the LAN, "Add to Home screen" still works.
+if ('serviceWorker' in navigator && window.isSecureContext && import.meta.env.PROD) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

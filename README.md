@@ -62,6 +62,15 @@ See [docs/m2-eye-examination.md](docs/m2-eye-examination.md) for details.
 
 See [docs/m3-eye-clinical-assist.md](docs/m3-eye-clinical-assist.md) for details.
 
+## Core review (after M3)
+
+Eye additions paused while the CORE screens were checked against the clinic's fewer-clicks rules:
+mouse-wheel "+ add" lists that no longer add on every turn, inline cancel reasons in place of pop-ups,
+Enter moves to the next box, keyboard patient search on New bill and Book, queue by keyboard, a Home
+screen with today's work, screen codes from the naming guide in the top bar, small form lists moved into
+the CORE masters (SEX, BLG, APM, VCX, BCX), and a phone layout with a home-screen app (PWA).
+See [docs/core-review.md](docs/core-review.md).
+
 ## Folders
 
 ```

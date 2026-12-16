@@ -1,0 +1,22 @@
+{
+  "name": "AVC EMR",
+  "short_name": "AVC EMR",
+  "description": "Clinic EMR, hospital management and HealthHR on the clinic network",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f7fa",
+  "theme_color": "#0b6e99",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Queue", "url": "/queue", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Patients", "url": "/patients", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Appointments", "url": "/appointments", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

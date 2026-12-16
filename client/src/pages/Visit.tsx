@@ -27,6 +27,7 @@ import { BiometryCard } from '../eye/Biometry';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type Opt } from '../lists';
 import { ageSex, type Patient } from './Patients';
+import { AddSelect } from '../clinical/AddSelect';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
 const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string }>({ groups: [], ranges: {}, quick: [], canPin: false });
@@ -670,16 +671,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
               </span>
             ))}
             {editable && (
-              <select value="" onChange={(e) => e.target.value && put([...mine, { field: use.field, code: e.target.value, eye }])}>
-                <option value="">+ add…</option>
-                {opts
-                  .filter((o) => !on.has(o.code))
-                  .map((o) => (
-                    <option key={o.code} value={o.code}>
-                      {o.label}
-                    </option>
-                  ))}
-              </select>
+              <AddSelect options={opts.filter((o) => !on.has(o.code)).map((o) => ({ value: o.code, label: o.label }))} onAdd={(code) => put([...mine, { field: use.field, code, eye }])} />
             )}
           </span>
         );

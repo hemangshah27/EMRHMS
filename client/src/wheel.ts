@@ -63,7 +63,10 @@ export function installFewerClicks() {
   );
 
   // pointing at a drop-down or date box makes it ready, unless the person is typing somewhere
+  // (only with a mouse: on a phone or tablet a touch must not jump the focus or open the keyboard)
+  const mouse = window.matchMedia?.('(hover: hover) and (pointer: fine)');
   document.addEventListener('mouseover', (e) => {
+    if (mouse && !mouse.matches) return;
     const el = (e.target as Element | null)?.closest?.(WHEEL_TARGET) as HTMLElement | null;
     if (!el || document.activeElement === el) return;
     const active = document.activeElement as HTMLElement | null;
@@ -71,10 +74,18 @@ export function installFewerClicks() {
     el.focus({ preventScroll: true });
   });
 
-  // Enter on a drop-down confirms it and moves on (screens with their own Enter handling go first)
+  // Enter on a drop-down confirms it and moves on (screens with their own Enter handling go first).
+  // In a form marked data-enter-next (the always-open forms) Enter in a text box or tick box also moves on
+  // instead of sending the form; Enter on the form's button sends it.
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.key !== 'Enter' || e.altKey || e.ctrlKey) return;
     const el = e.target as HTMLElement;
+    if (el instanceof HTMLInputElement && el.type !== 'date' && el.closest('[data-enter-next]') && !el.closest('[data-own-enter]')) {
+      const next = nextTabbable(el, e.shiftKey);
+      e.preventDefault();
+      next?.focus();
+      return;
+    }
     if (!(el instanceof HTMLSelectElement) && !(el instanceof HTMLInputElement && el.type === 'date')) return;
     const next = nextTabbable(el, e.shiftKey);
     if (next) {

@@ -171,7 +171,7 @@ function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Fo
     <div className={`form-grid ${compact ? 'compact' : ''}`}>
       <label className="span2">
         {t('name')} *
-        <input required autoFocus value={f.name} onChange={set('name')} />
+        <input required autoFocus={!window.matchMedia?.('(pointer: coarse)').matches} value={f.name} onChange={set('name')} />
       </label>
       <label className="span2">
         {t('nameLocal')}
@@ -181,9 +181,11 @@ function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Fo
         {t('sex')} *
         <select required value={f.sex} onChange={set('sex')}>
           <option value="" />
-          <option value="M">{t('male')}</option>
-          <option value="F">{t('female')}</option>
-          <option value="O">{t('other')}</option>
+          {(lists.data?.sexes ?? []).map((o) => (
+            <option key={o.code} value={o.value}>
+              {o.value === 'M' ? t('male') : o.value === 'F' ? t('female') : o.value === 'O' ? t('other') : o.label}
+            </option>
+          ))}
         </select>
       </label>
       <label>
@@ -198,8 +200,10 @@ function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Fo
         Blood group
         <select value={f.bloodGroup} onChange={set('bloodGroup')}>
           <option value="" />
-          {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((b) => (
-            <option key={b}>{b}</option>
+          {(lists.data?.bloodGroups ?? []).map((b) => (
+            <option key={b.code} value={b.value}>
+              {b.label}
+            </option>
           ))}
         </select>
       </label>
@@ -316,6 +320,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
     <div className={`reg-layout ${side}`}>
     <form
       className="card reg-form"
+      data-enter-next
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -327,7 +332,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
           ⇄ move form {side === 'form-left' ? 'right' : 'left'}
         </button>
       </div>
-      <div className="shortcuts">Point at a drop-down or date and turn the mouse wheel to choose · Enter / Tab next box · Shift+Tab back · arrows change a drop-down</div>
+      <div className="shortcuts">Point at a drop-down or date and turn the mouse wheel to choose · Enter / Tab next box · Shift+Tab back · arrows change a drop-down · Enter on Register saves</div>
       <PatientFields f={f} set={set} compact setOcc={(codes) => setF({ ...f, occupation: codes })} />
       <label className="check">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}

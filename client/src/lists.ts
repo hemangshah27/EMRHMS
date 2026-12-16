@@ -5,6 +5,8 @@ import { api } from './api';
 
 export type Opt = { code: string; label: string; field?: string; module?: string };
 
+export type FormOpt = { code: string; label: string; value: string };
+
 export type CoreLists = {
   referralTypes: Opt[];
   payerTypes: Opt[];
@@ -15,6 +17,12 @@ export type CoreLists = {
   paymentMethods: Opt[];
   discountTypes: Opt[];
   billStatuses: Opt[];
+  /** CORE "Form lists": value = what the record stores (M, A+, 10). */
+  sexes: FormOpt[];
+  bloodGroups: FormOpt[];
+  appointmentLengths: FormOpt[];
+  visitCancelReasons: FormOpt[];
+  billCancelReasons: FormOpt[];
   doctors: { id: string; name: string }[];
 };
 
@@ -63,4 +71,9 @@ export function seedLabels(opts: Opt[]) {
 
 export function labelOf(code: string | null | undefined) {
   return code ? labelCache.get(code) ?? code : '';
+}
+
+/** The doctor to fill in when nobody picked one: the clinic's only doctor, else nobody. */
+export function soleDoctor(lists: CoreLists | undefined): string {
+  return lists?.doctors.length === 1 ? lists.doctors[0]!.id : '';
 }
