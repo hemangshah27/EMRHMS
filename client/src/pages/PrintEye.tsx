@@ -1,3 +1,4 @@
+import { useAssist, useWorkupLists } from '../clinical/hooks';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { AS_ROWS, BIO_CODES, DRAW_TOOLS, EYE_SECTIONS, FINAL_RX, PS_ROWS, TYPED_CHARTS, VISION_ROWS, fmtD, kBand, rxLine, sphericalEquivalent } from '@avc/shared';
 import { fmtDate } from '../api';
@@ -20,7 +21,7 @@ const by = (sections: SectionRow[], key: string) => {
   const m = sections.find((s) => s.section === key);
   return m ? <div className="pby">By {m.performedByName}, {fmtDate(m.performedAt)}</div> : null;
 };
-const title = (key: string) => EYE_SECTIONS.find((s) => s.key === key)!.title;
+const title = (key: string) => (key === 'E-DW' ? 'Diagnosis workups' : EYE_SECTIONS.find((s) => s.key === key)!.title);
 
 function vaText(e: Entry | undefined, field: string, eye: Eye) {
   const v = first(e, field, eye);
@@ -315,6 +316,33 @@ export function EyeExamPrint({ observations, sections }: { observations: Obs[]; 
       {block('E-AS', <SegmentPrint obs={observations} kind="AS" />)}
       {block('E-PS', <SegmentPrint obs={observations} kind="PS" />)}
       {block('E-BIO', <BioPrint obs={observations} />)}
+      {block('E-DW', <WorkupPrint obs={observations} />)}
+    </>
+  );
+}
+
+/** Diagnosis workups (M3): ticked items and result values per workup. */
+function WorkupPrint({ obs }: { obs: Obs[] }) {
+  const wl = useWorkupLists();
+  if (!wl.data) return null;
+  const mine = obs.filter((o) => o.section === 'E-DW');
+  return (
+    <>
+      {[...new Set(mine.map((o) => o.fieldCode))].map((f) => {
+        const w = wl.data!.workups.find((x) => x.code === f);
+        const item = (c: string | null) => w?.items.find((i) => i.code === c)?.text ?? c ?? '';
+        const rows = mine.filter((o) => o.fieldCode === f);
+        const ticks = rows.filter((o) => o.valueCode && o.valueNum == null && !o.valueText).map((o) => item(o.valueCode));
+        const values = rows.filter((o) => o.valueCode && (o.valueNum != null || o.valueText));
+        const own = rows.filter((o) => !o.valueCode && o.valueText).map((o) => o.valueText);
+        return (
+          <div key={f} className="pline">
+            <span className="pl">{w?.diagnosis ?? f}:</span> {[...ticks, ...own].join(', ')}
+            {values.length > 0 && (ticks.length || own.length ? ' · ' : '')}
+            {values.map((o) => `${item(o.valueCode).replace(/\s*\(.*$/, '')}${o.eye ? ` ${o.eye}` : ''} ${o.valueNum ?? o.valueText}${o.unit ? ` ${o.unit}` : ''}`).join('; ')}
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -373,7 +401,15 @@ export function PrintGlassesPage() {
   const { id } = useParams();
   const { lh, d, ready: r1 } = useVisitPrint(id);
   const eye = useEyeLists();
-  const ready = r1 && Boolean(eye.data);
+  const assist = useAssist(id);
+  const held = assist.data?.blockers.glasses ?? [];
+  const ready = r1 && Boolean(eye.data) && Boolean(assist.data) && !held.length;
+  if (assist.data && held.length)
+    return (
+      <div className="paper A5">
+        <p className="error">The glasses prescription is held until the doctor answers: {held.join('; ')}. Answer it in the visit's Clinical assist panel, then print again.</p>
+      </div>
+    );
   if (!ready) return <div className="muted">…</div>;
   const { visit, patient, observations, sections } = d.data!;
   const rx = finalRx(observations);

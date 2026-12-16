@@ -37,6 +37,8 @@ export const PatientInput = z
     referralType: code.optional().nullable(),
     referredBy: optText(200),
     payerType: code.optional().nullable(),
+    /** Occupations (OCC-xx, the clinic's own OCC-Lxx) and, for drivers, what they drive (OCV-xx); several allowed. */
+    occupation: z.array(code).max(12).optional().nullable(),
     allergies: optText(500),
     oldId: optText(50),
     printLanguage: LanguageSchema.default('en'),

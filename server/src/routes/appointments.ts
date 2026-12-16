@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, gte, lt } from 'drizzle-orm';
 import { APPOINTMENT_STATUS, AppointmentRequest, AppointmentStatusRequest, SECTION } from '@avc/shared';
+import { soleDoctorId } from './lists.js';
 import type { AppContext } from '../app.js';
 import { appUser, appointment, patient } from '../db/schema.js';
 import { logActivity } from '../audit/log.js';
@@ -23,6 +24,30 @@ export function appointmentRoutes(app: FastifyInstance, ctx: AppContext) {
     return { appointments: rows };
   });
 
+  /**
+   * Upcoming appointments for the registration screen: today first, then the following dates,
+   * for the next month; when that is more than 50, only the next week.
+   */
+  app.get('/api/appointments/upcoming', { preHandler: requireAccess(SECTION.queue, 'view') }, async (req) => {
+    const me = req.user!;
+    const day = new Date(new Date().setHours(0, 0, 0, 0));
+    const list = (days: number) =>
+      ctx.db
+        .select({ appointment, patientNo: patient.patientNo, patientName: patient.name, doctorName: appUser.displayName })
+        .from(appointment)
+        .leftJoin(patient, eq(patient.id, appointment.patientId))
+        .leftJoin(appUser, eq(appUser.id, appointment.doctorId))
+        .where(and(eq(appointment.branchId, me.branchId), gte(appointment.startAt, day), lt(appointment.startAt, new Date(day.getTime() + days * 24 * 3600_000))))
+        .orderBy(asc(appointment.startAt));
+    let days = 30;
+    let rows = await list(days);
+    if (rows.length > 50) {
+      days = 7;
+      rows = await list(days);
+    }
+    return { days, appointments: rows };
+  });
+
   app.post('/api/appointments', { preHandler: requireAccess(SECTION.queue, 'edit') }, async (req) => {
     const body = parse(AppointmentRequest, req.body);
     const me = req.user!;
@@ -34,7 +59,7 @@ export function appointmentRoutes(app: FastifyInstance, ctx: AppContext) {
         patientId: body.patientId ?? null,
         name: body.name ?? null,
         mobile: body.mobile || null,
-        doctorId: body.doctorId ?? null,
+        doctorId: body.doctorId ?? (await soleDoctorId(ctx.db)),
         startAt: new Date(body.startAt),
         minutes: body.minutes,
         reason: body.reason ?? null,

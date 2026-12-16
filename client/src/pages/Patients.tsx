@@ -6,6 +6,7 @@ import { ApiError, api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
 
 export type Patient = {
   id: string;
@@ -24,6 +25,9 @@ export type Patient = {
   referralType: string | null;
   referredBy: string | null;
   payerType: string | null;
+  occupation?: string | null;
+  occupationBy?: string | null;
+  occupationAt?: string | null;
   allergies: string | null;
   printLanguage: 'en' | 'hi' | 'gu';
   consentAt: string | null;
@@ -97,6 +101,7 @@ type Form = {
   referralType: string;
   referredBy: string;
   payerType: string;
+  occupation: string[];
   allergies: string;
   oldId: string;
   printLanguage: string;
@@ -117,6 +122,7 @@ function toForm(p?: Patient): Form {
     referralType: p?.referralType ?? '',
     referredBy: p?.referredBy ?? '',
     payerType: p?.payerType ?? 'PAY-01',
+    occupation: p?.occupation ? p.occupation.split(',') : [],
     allergies: p?.allergies ?? '',
     oldId: p?.oldId ?? '',
     printLanguage: p?.printLanguage ?? 'en',
@@ -139,16 +145,17 @@ function toInput(f: Form) {
     referralType: n(f.referralType),
     referredBy: n(f.referredBy),
     payerType: n(f.payerType),
+    occupation: f.occupation,
     allergies: n(f.allergies),
     oldId: n(f.oldId),
     printLanguage: f.printLanguage,
   };
 }
 
-function PatientFields({ f, set }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void }) {
+function PatientFields({ f, set, compact, setOcc }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void }) {
   const lists = useCoreLists();
   return (
-    <div className="form-grid">
+    <div className={`form-grid ${compact ? 'compact' : ''}`}>
       <label className="span2">
         {t('name')} *
         <input required autoFocus value={f.name} onChange={set('name')} />
@@ -232,6 +239,10 @@ function PatientFields({ f, set }: { f: Form; set: (k: keyof Form) => (e: React.
           <option value="gu">ગુજરાતી</option>
         </select>
       </label>
+      <div className="span2 occ-field">
+        <span className="field-label">Occupation (several allowed)</span>
+        <OccupationPicker value={f.occupation} onChange={(codes) => setOcc?.(codes)} />
+      </div>
       <label className="span2">
         Allergies
         <input value={f.allergies} onChange={set('allergies')} />
@@ -258,6 +269,7 @@ export function NewPatientPage() {
   const [reason, setReason] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [err, setErr] = useState('');
+  const [side, flipSide] = useFormSide();
   const [dups, setDups] = useState<{ id: string; patientNo: string; name: string; mobile: string | null; dob: string | null }[] | null>(null);
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -269,7 +281,7 @@ export function NewPatientPage() {
           patient: toInput(f),
           consent,
           allowDuplicate,
-          startVisit: queue && !appointmentId ? { reason: reason || null, doctorId: doctorId || null } : null,
+          startVisit: queue && !appointmentId ? { reason: reason || null, doctorId: doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : null) } : null,
         },
       });
       if (appointmentId) {
@@ -288,15 +300,21 @@ export function NewPatientPage() {
   };
 
   return (
+    <div className={`reg-layout ${side}`}>
     <form
-      className="card"
+      className="card reg-form"
       onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}
     >
-      <h2>{t('newPatient')}</h2>
-      <PatientFields f={f} set={set} />
+      <div className="row between">
+        <h2>{t('newPatient')}</h2>
+        <button type="button" className="link small" title="Show the form on the other side of the screen" onClick={() => flipSide()}>
+          ⇄ move form {side === 'form-left' ? 'right' : 'left'}
+        </button>
+      </div>
+      <PatientFields f={f} set={set} compact setOcc={(codes) => setF({ ...f, occupation: codes })} />
       <label className="check">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t('consent')}
       </label>
@@ -314,7 +332,7 @@ export function NewPatientPage() {
                 </option>
               ))}
             </select>
-            <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)}>
+            <select value={doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : '')} onChange={(e) => setDoctorId(e.target.value)}>
               <option value="">{t('doctor')}…</option>
               {lists.data?.doctors.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -349,6 +367,78 @@ export function NewPatientPage() {
       </button>
       {!consent && <span className="muted"> Tick the consent box to register.</span>}
     </form>
+    <UpcomingAppointments />
+    </div>
+  );
+}
+
+/** Which side the registration form sits on; remembered on this PC. */
+function useFormSide(): ['form-left' | 'form-right', () => void] {
+  const [side, setSide] = useState<'form-left' | 'form-right'>(() => (localStorage.getItem('avc.regSide') === 'form-right' ? 'form-right' : 'form-left'));
+  return [
+    side,
+    () => {
+      const next = side === 'form-left' ? 'form-right' : 'form-left';
+      localStorage.setItem('avc.regSide', next);
+      setSide(next);
+    },
+  ];
+}
+
+type Upcoming = { days: number; appointments: { appointment: { id: string; startAt: string; name: string | null; mobile: string | null; status: string; patientId: string | null; reason: string | null }; patientNo: string | null; patientName: string | null; doctorName: string | null }[] };
+
+/** Beside the registration form: appointments from today on (next month, or next week when over 50). */
+function UpcomingAppointments() {
+  const nav = useNavigate();
+  const q = useQuery({ queryKey: ['appointments', 'upcoming'], queryFn: () => api<Upcoming>('/api/appointments/upcoming'), refetchInterval: 60_000 });
+  const rows = q.data?.appointments ?? [];
+  const byDay = new Map<string, Upcoming['appointments']>();
+  for (const r of rows) {
+    const d = new Date(r.appointment.startAt);
+    const key = d.toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' });
+    byDay.set(key, [...(byDay.get(key) ?? []), r]);
+  }
+  const today = new Date().toLocaleDateString(undefined, { weekday: 'short', day: '2-digit', month: 'short' });
+  return (
+    <div className="card reg-upcoming">
+      <h2>Upcoming appointments</h2>
+      <p className="muted small">{q.data ? `Next ${q.data.days === 7 ? 'week' : 'month'}: ${rows.length} appointment${rows.length === 1 ? '' : 's'}${q.data.days === 7 ? ' (more than 50 in the month, so one week is shown)' : ''}` : '…'}</p>
+      {q.data && !rows.length && <p className="muted">No appointments booked from today.</p>}
+      {[...byDay.entries()].map(([day, list]) => (
+        <div key={day}>
+          <h3 className="day-head">
+            {day === today ? `Today, ${day}` : day} <span className="muted small">({list.length})</span>
+          </h3>
+          <table className="data small">
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.appointment.id}>
+                  <td>{new Date(r.appointment.startAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                  <td>
+                    {r.appointment.patientId ? <Link to={`/patients/${r.appointment.patientId}`}>{r.patientName}</Link> : <>{r.appointment.name}</>}{' '}
+                    {r.patientNo ? <span className="code">{r.patientNo}</span> : <span className="tag">not registered</span>}
+                  </td>
+                  <td>{r.appointment.mobile ?? ''}</td>
+                  <td>{r.doctorName ? `${/^dr\b/i.test(r.doctorName) ? '' : 'Dr '}${r.doctorName}` : ''}</td>
+                  <td>{labelOf(r.appointment.reason)}</td>
+                  <td>
+                    {!r.appointment.patientId && (
+                      <button
+                        type="button"
+                        className="small"
+                        onClick={() => nav(`/patients/new?appointment=${r.appointment.id}&name=${encodeURIComponent(r.appointment.name ?? '')}&mobile=${encodeURIComponent(r.appointment.mobile ?? '')}`)}
+                      >
+                        Register
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -386,6 +476,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
       setEdit(null);
       setMsg(t('saved'));
       void d.refetch();
+      void qc.invalidateQueries({ queryKey: ['occupation', p.id] });
     } catch (e) {
       setMsg(errorText(e));
     }
@@ -412,8 +503,10 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
             <div className="muted">
               Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
             </div>
+            <OccupationLine patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
           </div>
           <div className="row">
+            <button onClick={() => nav(`/patients/${p.id}/history`)}>History and trends</button>
             {canEdit(me, SECTION.queue) && <button onClick={addToQueue}>{t('addToQueue')}</button>}
             {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${p.id}`)}>{t('newBill')}</button>}
             {canEdit(me, SECTION.registration) && !edit && <button onClick={() => setEdit(toForm(p))}>Edit</button>}
@@ -422,7 +515,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
         {msg && <p className="muted">{msg}</p>}
         {edit && (
           <div>
-            <PatientFields f={edit} set={set} />
+            <PatientFields f={edit} set={set} setOcc={(codes) => setEdit({ ...edit, occupation: codes })} />
             <div className="row">
               <button className="primary" onClick={saveEdit}>
                 {t('save')}

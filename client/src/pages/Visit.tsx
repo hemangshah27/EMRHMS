@@ -1,7 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { EYES, EYE_SECTIONS, ICD10_EYE, SECTION, VISIT_STATUS, icd10Title, isRepeat, searchIcd10, suggestIcd10, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
+import { EYES, EYE_SECTIONS, SECTION, VISIT_STATUS, ageOn, isRepeat, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
+import { useAssist, useHistory, useIcd10, useWorkupLists } from '../clinical/hooks';
+import { AssistPanel } from '../clinical/AssistPanel';
+import { HeaderStrip } from '../clinical/HeaderStrip';
+import { OccupationLine } from '../clinical/Occupation';
+import { FamilyEditor, QuickTickPick, useQuickPicks, type QuickGroup } from '../clinical/HistoryPick';
+import { WorkupsCard } from '../clinical/Workups';
+import { ClinicalContext, GradePick } from '../clinical/GradePick';
+import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
+import { WheelInput, type ValueRange } from '../clinical/WheelInput';
 import { api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { useEyeLists } from '../eye/common';
@@ -13,6 +22,9 @@ import { BiometryCard } from '../eye/Biometry';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type Opt } from '../lists';
 import { ageSex, type Patient } from './Patients';
+
+/** Option groups and vital ranges from the masters, for every field on the case paper. */
+const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean }>({ groups: [], ranges: {}, quick: [], canPin: false });
 
 export type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
 type Entry = { entryId: string | null; group: number | 'main'; values: Val[] };
@@ -66,13 +78,24 @@ export function VisitPage({ me }: { me: SessionUser }) {
   if (core.data) seedLabels([...core.data.visitReasons, ...core.data.visitStatuses]);
   const labels = useLabels(d.data?.observations.map((o) => o.valueCode) ?? []);
   void labels;
+  const assist = useAssist(id);
+  const history = useHistory(d.data?.patient.id, id);
+  const wl = useWorkupLists();
+  const quick = useQuickPicks();
+  const refresh = () => {
+    void d.refetch();
+    void assist.refetch();
+    void history.refetch();
+  };
 
   if (!d.data || !lists.data) return <div className="muted">…</div>;
   const { visit, patient } = d.data;
+  const glassesHeld = assist.data?.blockers.glasses ?? [];
   const status = async (s: string) => {
     try {
       await api(`/api/visits/${visit.id}/status`, { body: { status: s } });
-      void d.refetch();
+      setMsg('');
+      refresh();
     } catch (e) {
       setMsg(errorText(e));
     }
@@ -90,19 +113,41 @@ export function VisitPage({ me }: { me: SessionUser }) {
       saved={d.data!.observations.filter((o) => o.section === s.key)}
       meta={d.data!.sections.find((x) => x.section === s.key)}
       editable={canEdit(me, s.access) && visit.status !== VISIT_STATUS.cancelled}
-      onSaved={() => d.refetch()}
+      onSaved={refresh}
     />
   );
+  const workupCard =
+    eyeClinicWorkups(lists.data.modules) && assist.data && wl.data ? (
+      <WorkupsCard
+        key="E-DW"
+        visitId={visit.id}
+        assist={assist.data}
+        defs={wl.data.workups}
+        saved={d.data.observations.filter((o) => o.section === 'E-DW')}
+        meta={d.data.sections.find((x) => x.section === 'E-DW')}
+        observations={d.data.observations}
+        editable={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled}
+        onSaved={refresh}
+      />
+    ) : null;
+  const afterDx = (s: SectionLayout) => (s.key === 'DX' ? [cpCard(s), workupCard] : [cpCard(s)]);
   const layout = lists.data.layout;
   const eyeDefs = eyeClinic ? EYE_SECTIONS.filter((s) => canView(me, s.access)) : [];
   const rail = [
     ...layout.filter((s) => before.includes(s.key)).map((s) => ({ key: s.key, title: s.title })),
     ...eyeDefs.map((s) => ({ key: s.key, title: s.title })),
-    ...layout.filter((s) => !before.includes(s.key)).map((s) => ({ key: s.key, title: s.title })),
+    ...layout.filter((s) => !before.includes(s.key)).flatMap((s) => (s.key === 'DX' && workupCard ? [{ key: s.key, title: s.title }, { key: 'E-DW', title: 'Workups' }] : [{ key: s.key, title: s.title }])),
   ];
   const done = new Set(d.data.sections.map((s) => s.section));
 
+  const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
+  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination) };
+  const panel = assist.data ? (
+    <AssistPanel visitId={visit.id} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
+  ) : null;
   return (
+    <ClinicalContext.Provider value={ctxValue}>
+    <CaseLists.Provider value={caseLists}>
     <div className={eyeClinic ? 'eye-visit' : ''}>
       <div className="card sticky">
         <div className="row between wrap">
@@ -111,8 +156,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
               <Link to={`/patients/${patient.id}`}>{patient.name}</Link> <span className="muted">{ageSex(patient)}</span>
             </h2>
             <span className="code">{patient.patientNo}</span> · visit {visit.visitDate} #{visit.queueNo} · {labelOf(visit.reason)} · {labelOf(visit.status)}
-            {d.data.doctorName && <> · Dr {d.data.doctorName}</>}
-            {patient.allergies && <div className="error">Allergies: {patient.allergies}</div>}
+            {d.data.doctorName && <> · {/^dr\b/i.test(d.data.doctorName) ? "" : "Dr "}{d.data.doctorName}</>}
           </div>
           <div className="row wrap">
             {mayMove && visit.status === VISIT_STATUS.waiting && <button onClick={() => status(VISIT_STATUS.engaged)}>{t('call')}</button>}
@@ -123,7 +167,13 @@ export function VisitPage({ me }: { me: SessionUser }) {
             {eyeClinic ? (
               <>
                 <button onClick={() => window.open(`/print/eye-rx/${visit.id}?size=A4`, '_blank')}>{t('print')} eye prescription</button>
-                <button onClick={() => window.open(`/print/glasses/${visit.id}`, '_blank')}>{t('print')} glasses Rx</button>
+                <button
+                  onClick={() => (glassesHeld.length ? setMsg(`Glasses Rx waits for the doctor: ${glassesHeld.join('; ')}`) : window.open(`/print/glasses/${visit.id}`, '_blank'))}
+                  title={glassesHeld.length ? 'Waiting: confirm or dismiss the ADD suggestion first' : ''}
+                  className={glassesHeld.length ? 'held' : ''}
+                >
+                  {t('print')} glasses Rx{glassesHeld.length ? ' (waiting)' : ''}
+                </button>
               </>
             ) : (
               <button onClick={() => window.open(`/print/rx/${visit.id}?size=A5`, '_blank')}>
@@ -134,6 +184,8 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </div>
         </div>
         {msg && <p className="error">{msg}</p>}
+        <OccupationLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
+        {history.data && <HeaderStrip patientId={patient.id} h={history.data} canClear={canEdit(me, SECTION.diagnosisRx)} onChanged={() => history.refetch()} />}
       </div>
       {eyeClinic ? (
         <div className="visit-split">
@@ -147,15 +199,26 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </nav>
           <div>
             {layout.filter((s) => before.includes(s.key)).map(cpCard)}
-            <EyeCards visitId={visit.id} me={me} detail={d.data} cancelled={visit.status === VISIT_STATUS.cancelled} onSaved={() => d.refetch()} defs={eyeDefs} />
-            {layout.filter((s) => !before.includes(s.key)).map(cpCard)}
+            <EyeCards visitId={visit.id} me={me} detail={d.data} cancelled={visit.status === VISIT_STATUS.cancelled} onSaved={refresh} defs={eyeDefs} />
+            {layout.filter((s) => !before.includes(s.key)).flatMap(afterDx)}
           </div>
+          {panel}
         </div>
       ) : (
-        layout.map(cpCard)
+        <div className="visit-split no-rail">
+          <div>{layout.map(cpCard)}</div>
+          {panel}
+        </div>
       )}
     </div>
+    </CaseLists.Provider>
+    </ClinicalContext.Provider>
   );
+}
+
+/** Workups belong to the eye modules (OPH masters). */
+function eyeClinicWorkups(modules: string[] | undefined) {
+  return !!modules?.includes('OPH');
 }
 
 /** The eye examination cards (M2), each guarded by its own tick box. */
@@ -246,7 +309,20 @@ function SectionEditor(props: {
         </span>
       </div>
       {layout.items.map((item, n) =>
-        isRepeat(item) ? (
+        isRepeat(item) && item.display === 'family' ? (
+          <div className="field-row" key={n}>
+            <div className="field-label">{item.title}</div>
+            <FamilyCard
+              rows={entries.map((e, i) => ({ values: e.values, i, group: e.group })).filter((x) => x.group === n)}
+              conditions={opts('HX-03')}
+              relatives={opts('HX-04')}
+              editable={editable}
+              onChange={update}
+              onAdd={(values) => (setEntries([...entries, { entryId: null, group: n, values }]), setDirty(true))}
+              onRemove={(i) => (setEntries(entries.filter((_, j) => j !== i)), setDirty(true))}
+            />
+          </div>
+        ) : isRepeat(item) ? (
           <RepeatEditor
             key={n}
             group={item}
@@ -329,9 +405,17 @@ function RepeatEditor(props: {
 }
 
 /** One field inside an entry. Reads and writes only that field's values in the entry. */
+function FamilyCard(props: Omit<Parameters<typeof FamilyEditor>[0], 'order'>) {
+  const { quick } = useContext(CaseLists);
+  return <FamilyEditor {...props} order={quick.filter((g) => g.field === 'HX-03').flatMap((g) => g.options)} />;
+}
+
 export function FieldInput({ use, values, opts, editable, onChange, compact }: { use: FieldUse; values: Val[]; opts: Opt[]; editable: boolean; onChange: (v: Val[]) => void; compact?: boolean }) {
-  const mine = values.filter((v) => v.field === use.field);
-  const others = values.filter((v) => v.field !== use.field);
+  const { groups, ranges, quick, canPin } = useContext(CaseLists);
+  const isGrade = use.kind === 'grade';
+  const mine = values.filter((v) => (isGrade ? /^GR-\d+$/.test(v.field) : v.field === use.field));
+  const others = values.filter((v) => !(isGrade ? /^GR-\d+$/.test(v.field) : v.field === use.field));
+  const fieldGroups = groups.filter((g) => g.field === use.field);
   const put = (vals: Val[]) => onChange([...others, ...vals]);
   const eye = mine[0]?.eye ?? null;
   const eyeSel = use.eye ? (
@@ -343,7 +427,17 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
     </select>
   ) : null;
 
+  if ((use.kind === 'one' || use.kind === 'many') && fieldGroups.length) {
+    return (
+      <span className="row tight">
+        <GroupedPick opts={opts} groups={fieldGroups} picked={mine.map((v) => v.code!).filter(Boolean)} disabled={!editable} onChange={(codes) => put(codes.map((c) => ({ field: use.field, code: c, eye })))} />
+        {eyeSel}
+      </span>
+    );
+  }
   switch (use.kind) {
+    case 'grade':
+      return <GradePick values={values} editable={editable} onChange={put} />;
     case 'one':
       return (
         <span className="row tight">
@@ -361,6 +455,9 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
       );
     case 'many': {
       const on = new Set(mine.map((v) => v.code));
+      const short = quick.filter((g) => g.field === use.field);
+      if (!compact && short.length)
+        return <QuickTickPick field={use.field} opts={opts} groups={short} picked={mine.map((v) => v.code!).filter(Boolean)} editable={editable} canPin={canPin} onChange={(codes) => put(codes.map((c) => ({ field: use.field, code: c, eye })))} />;
       if (compact) {
         // Inside a table row a long tick list is too tall: show the picked items and a "+ add" list.
         return (
@@ -418,16 +515,29 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
             return (
               <label key={o.code} className="param">
                 {o.label}
-                <input
-                  disabled={!editable}
-                  inputMode={isNum ? 'decimal' : undefined}
-                  value={(isNum ? v?.num : v?.text) ?? ''}
-                  onChange={(e) => {
-                    const val = e.target.value.trim();
-                    const rest = mine.filter((x) => x.code !== o.code);
-                    put(val ? [...rest, { field: use.field, code: o.code, ...(isNum ? { num: val, unit } : { text: val }) }] : rest);
-                  }}
-                />
+                {isNum && ranges[o.code] ? (
+                  <WheelInput
+                    disabled={!editable}
+                    ranges={ranges[o.code]!}
+                    value={v?.num ?? ''}
+                    onChange={(raw) => {
+                      const val = raw.trim();
+                      const rest = mine.filter((x) => x.code !== o.code);
+                      put(val ? [...rest, { field: use.field, code: o.code, num: val, unit }] : rest);
+                    }}
+                  />
+                ) : (
+                  <input
+                    disabled={!editable}
+                    inputMode={isNum ? 'decimal' : undefined}
+                    value={(isNum ? v?.num : v?.text) ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value.trim();
+                      const rest = mine.filter((x) => x.code !== o.code);
+                      put(val ? [...rest, { field: use.field, code: o.code, ...(isNum ? { num: val, unit } : { text: val }) }] : rest);
+                    }}
+                  />
+                )}
               </label>
             );
           })}
@@ -533,7 +643,8 @@ function SearchPick({ field, value, editable, onPick }: { field: string; value: 
 function IcdPick({ values, value, editable, onPick }: { values: Val[]; value: string | null; editable: boolean; onPick: (code: string | null) => void }) {
   const dx = values.find((v) => v.field === 'DX-01');
   const dxLabel = dx ? (dx.code ? labelOf(dx.code) : dx.text ?? '') : '';
-  const suggestion = suggestIcd10(dxLabel);
+  const icd = useIcd10();
+  const suggestion = icd?.suggest(dxLabel) ?? null;
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [cleared, setCleared] = useState(false);
@@ -546,11 +657,11 @@ function IcdPick({ values, value, editable, onPick }: { values: Val[]; value: st
       lastAuto.current = suggestion;
       if (value !== suggestion) onPick(suggestion);
     }
-  }, [dxLabel]);
+  }, [dxLabel, icd]);
   if (value && !open)
     return (
-      <span className="picked icd" title={icd10Title(value) ?? ''}>
-        <span className="code">{value}</span> <span className="small">{icd10Title(value)}</span>
+      <span className="picked icd" title={icd?.title(value) ?? ''}>
+        <span className="code">{value}</span> <span className="small">{icd?.title(value)}</span>
         {editable && (
           <button className="link" onClick={() => (setOpen(true), setCleared(true), onPick(null))}>
             change
@@ -559,7 +670,7 @@ function IcdPick({ values, value, editable, onPick }: { values: Val[]; value: st
       </span>
     );
   if (!editable) return <span className="muted">—</span>;
-  const hits = q.trim() ? searchIcd10(q) : suggestion ? ICD10_EYE.filter(([c]) => c.slice(0, 3) === suggestion.slice(0, 3)).map(([code, title]) => ({ code, title })) : [];
+  const hits = !icd ? [] : q.trim() ? icd.search(q) : suggestion ? icd.block(suggestion) : [];
   return (
     <span className="search-pick">
       <input value={q} placeholder="ICD-10 code or words" onFocus={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))} onBlur={() => setTimeout(() => setOpen(false), 150)} />

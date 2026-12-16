@@ -20,8 +20,10 @@ export type FieldKind =
   | 'number-unit'
   /** free text */
   | 'text'
-  /** WHO ICD-10 code from the eye list (shared/src/icd10.ts), suggested from the diagnosis */
-  | 'icd';
+  /** WHO ICD-10 code from the masters' eye list (OPH "ICD-10 eye codes"), suggested from the diagnosis */
+  | 'icd'
+  /** grade on a scale (GR-xx field, GR-xx-nnn option) offered for the diagnosis, with criteria help (M3) */
+  | 'grade';
 
 export interface FieldUse {
   field: string;
@@ -36,6 +38,8 @@ export interface RepeatGroup {
   repeat: true;
   title: string;
   parts: FieldUse[];
+  /** 'family': a tick list of conditions, each ticked one opens relation chips (F, M, Bro ...) (M3). */
+  display?: 'family';
 }
 
 export interface SectionLayout {
@@ -79,8 +83,15 @@ export const CASE_PAPER: SectionLayout[] = [
     access: 'ACS-04',
     items: [
       { field: 'HX-02', kind: 'many' },
-      { field: 'HX-03', kind: 'many' },
-      { field: 'HX-04', kind: 'many' },
+      {
+        repeat: true,
+        title: 'Family history',
+        display: 'family',
+        parts: [
+          { field: 'HX-03', kind: 'one', label: 'Family history' },
+          { field: 'HX-04', kind: 'many', label: 'Who' },
+        ],
+      },
       { field: 'HX-05', kind: 'many' },
       { field: 'HX-08', kind: 'text-per-option' },
     ],
@@ -96,6 +107,7 @@ export const CASE_PAPER: SectionLayout[] = [
         parts: [
           { field: 'DX-01', kind: 'search', eye: true },
           { field: 'ICD-10', kind: 'icd', label: 'ICD-10' },
+          { field: 'GR', kind: 'grade', label: 'Grade' },
           { field: 'DX-02', kind: 'one', label: 'Status' },
         ],
       },
@@ -162,7 +174,7 @@ export function sectionFields(s: SectionLayout): FieldUse[] {
 
 /** Fields whose options are sent with the form; 'search' fields are looked up as the user types. */
 export function prefetchFields(): string[] {
-  return [...new Set(CASE_PAPER.flatMap(sectionFields).filter((f) => f.kind !== 'search' && f.kind !== 'text' && f.kind !== 'icd').map((f) => f.field))];
+  return [...new Set(CASE_PAPER.flatMap(sectionFields).filter((f) => f.kind !== 'search' && f.kind !== 'text' && f.kind !== 'icd' && f.kind !== 'grade').map((f) => f.field))];
 }
 
 export const EYES = ['RE', 'LE', 'BE'] as const;

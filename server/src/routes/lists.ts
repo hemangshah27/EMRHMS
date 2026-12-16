@@ -6,6 +6,47 @@ import type { DbOrTx } from '../db/index.js';
 import { appUser, masterField, masterItem, masterModule, masterOption, userGrant } from '../db/schema.js';
 import { HttpError, requireLogin } from '../http.js';
 
+/** Active users who may edit diagnosis and prescription (the clinic's doctors). */
+export async function doctorList(db: DbOrTx) {
+  return db
+    .select({ id: appUser.id, name: appUser.displayName })
+    .from(appUser)
+    .innerJoin(userGrant, and(eq(userGrant.userId, appUser.id), eq(userGrant.section, SECTION.diagnosisRx), eq(userGrant.canEdit, true)))
+    .where(eq(appUser.active, true))
+    .orderBy(asc(appUser.displayName));
+}
+
+/** The only doctor of the clinic, when there is exactly one; used as the default doctor. */
+export async function soleDoctorId(db: DbOrTx): Promise<string | null> {
+  const d = await doctorList(db);
+  return d.length === 1 ? d[0]!.id : null;
+}
+
+/**
+ * Option groups (CORE "Option groups", OGR codes): a field whose options mix kinds is shown as
+ * separate groups (severity, grade, course, location), each pick-one or pick-several.
+ */
+export async function optionGroups(db: DbOrTx) {
+  const rows = await db
+    .select({ code: masterItem.code, data: masterItem.data })
+    .from(masterItem)
+    .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Option groups')))
+    .orderBy(asc(masterItem.rowNo));
+  return rows.map((r) => {
+    const d = r.data as Record<string, unknown>;
+    return {
+      code: r.code!,
+      field: String(d['Field code'] ?? ''),
+      group: String(d['Group'] ?? ''),
+      many: /several|many/i.test(String(d['Pick'] ?? '')),
+      options: String(d['Option codes'] ?? '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    };
+  });
+}
+
 export async function enabledModules(db: DbOrTx): Promise<string[]> {
   const rows = await db.select({ c: masterModule.code }).from(masterModule).where(eq(masterModule.enabled, true));
   return rows.length ? rows.map((r) => r.c) : ['CORE'];
@@ -35,7 +76,21 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       .from(masterOption)
       .where(and(inArray(masterOption.fieldCode, prefetchFields()), inArray(masterOption.module, modules), eq(masterOption.status, 'Active')))
       .orderBy(asc(masterOption.optionCode));
-    return { layout: CASE_PAPER, fields, options, modules };
+    // vitals ranges (CORE "Value ranges"): usual range, normal start value and wheel step per option
+    const rangeRows = await ctx.db
+      .select({ data: masterItem.data })
+      .from(masterItem)
+      .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Value ranges')))
+      .orderBy(asc(masterItem.rowNo));
+    const ranges: Record<string, { from: number; to: number; step: number; unit: string | null; usual: string | null; normal: number | null; name: string }[]> = {};
+    for (const r of rangeRows) {
+      const d = r.data as Record<string, unknown>;
+      const code = String(d['Field code'] ?? '');
+      const n = (k: string) => (d[k] == null || d[k] === '' ? null : Number(d[k]));
+      if (!code || n('From') == null || n('To') == null || n('Step') == null) continue;
+      (ranges[code] ??= []).push({ from: n('From')!, to: n('To')!, step: n('Step')!, unit: (d['Unit'] as string) ?? null, usual: (d['Usual range'] as string) ?? null, normal: n('Normal (start value)'), name: String(d['Value'] ?? code) });
+    }
+    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), ranges };
   });
 
   /**
@@ -59,7 +114,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
         .orderBy(asc(masterItem.rowNo));
     const iolModels = (await sheet('IOL models')).map((r) => r.data as Record<string, unknown>);
     const aConstants = (await sheet('A-constants')).map((r) => r.data as Record<string, unknown>);
-    return { sections: EYE_SECTIONS, fields, options, modules, iolModels, aConstants };
+    return { sections: EYE_SECTIONS, fields, options, modules, iolModels, aConstants, groups: await optionGroups(ctx.db) };
   });
 
   /** Search the IOL library (IOLCon and Aurolab lenses) by maker, lens or trade name. */
@@ -133,12 +188,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
         .where(and(eq(masterOption.fieldCode, field), inArray(masterOption.module, modules), eq(masterOption.status, 'Active')))
         .orderBy(asc(masterOption.optionCode));
     // Doctors: active users who may edit diagnosis and prescription.
-    const doctors = await ctx.db
-      .select({ id: appUser.id, name: appUser.displayName })
-      .from(appUser)
-      .innerJoin(userGrant, and(eq(userGrant.userId, appUser.id), eq(userGrant.section, SECTION.diagnosisRx), eq(userGrant.canEdit, true)))
-      .where(eq(appUser.active, true))
-      .orderBy(asc(appUser.displayName));
+    const doctors = await doctorList(ctx.db);
     return {
       referralTypes: await coreList(ctx.db, 'RFT'),
       payerTypes: await coreList(ctx.db, 'PAY'),

@@ -20,6 +20,8 @@ import { listRoutes } from './routes/lists.js';
 import { appointmentRoutes } from './routes/appointments.js';
 import { billingRoutes } from './routes/billing.js';
 import { settingsRoutes } from './routes/settings.js';
+import { clinicalRoutes } from './routes/clinical.js';
+import { registryRoutes } from './routes/registry.js';
 
 export interface AppContext {
   db: Db;
@@ -45,7 +47,7 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   // Basic hardening headers; the app is served on the clinic LAN only.
   app.addHook('onSend', async (_req, reply) => {
     reply.header('X-Content-Type-Options', 'nosniff');
-    reply.header('X-Frame-Options', 'DENY');
+    reply.header('X-Frame-Options', 'SAMEORIGIN'); // same-origin frames: side-by-side case papers
     reply.header('Referrer-Policy', 'no-referrer');
   });
 
@@ -73,6 +75,8 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   appointmentRoutes(app, ctx);
   billingRoutes(app, ctx);
   settingsRoutes(app, ctx);
+  clinicalRoutes(app, ctx);
+  registryRoutes(app, ctx);
 
   // In production the server also serves the built browser app.
   if (existsSync(ctx.config.clientDistDir)) {

@@ -317,6 +317,11 @@ export const patient = pgTable(
     referredBy: text('referred_by'),
     /** PAY-xx payer type */
     payerType: text('payer_type'),
+    /** Occupations, comma separated: OCC-xx (CORE list), the clinic's own OCC-Lxx, OCV-xx for what a driver drives (M3) */
+    occupation: text('occupation'),
+    /** Who last set the occupation (reception, optometrist, doctor ...) and when. */
+    occupationBy: uuid('occupation_by'),
+    occupationAt: timestamp('occupation_at', { withTimezone: true }),
     allergies: text('allergies'),
     /** General consent at registration (CF-GEN-01). */
     consentForm: text('consent_form'),
@@ -522,4 +527,54 @@ export const payment = pgTable(
     receivedBy: uuid('received_by'),
   },
   (t) => [index('payment_bill_idx').on(t.billId)],
+);
+
+/**
+ * M3: the doctor's answer to a smart assist suggestion, forced check or red flag. Rows are only
+ * added: the newest row for a (visit, key) is the answer in force. "confirmed" means the doctor
+ * accepted the suggestion or did the check; "dismissed" means not needed, with an optional note.
+ * Dismissals are kept so the rules can be tuned (SA-63).
+ */
+export const assistDecision = pgTable(
+  'assist_decision',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    /** Suggestion key: rule code, or code:eye, or code:extra (SA-05:RE). */
+    ruleKey: text('rule_key').notNull(),
+    ruleCode: text('rule_code').notNull(),
+    decision: text('decision').notNull(),
+    note: text('note'),
+    decidedBy: uuid('decided_by').notNull(),
+    decidedByName: text('decided_by_name').notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('assist_decision_visit_idx').on(t.visitId), index('assist_decision_rule_idx').on(t.ruleCode)],
+);
+
+/**
+ * M3: a header item (abnormal value or diagnosis) the doctor cleared with a note (HDR-04: "stays
+ * until a normal value is entered or the doctor clears it with a note"). Cleared for the value
+ * of that date; a newer value shows again.
+ */
+export const headerNote = pgTable(
+  'header_note',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    /** "flag:TRD-05:RE:2026-12-12" or "dx:<words>:RE" */
+    itemKey: text('item_key').notNull(),
+    note: text('note').notNull(),
+    clearedBy: uuid('cleared_by').notNull(),
+    clearedByName: text('cleared_by_name').notNull(),
+    clearedAt: timestamp('cleared_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('header_note_patient_idx').on(t.patientId)],
 );

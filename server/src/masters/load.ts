@@ -1,3 +1,4 @@
+import { clearClinicalMasters } from '../clinical/masters.js';
 import { eq, notInArray, and, sql } from 'drizzle-orm';
 import { buildMasterPack, runGate, resolveModuleFile, type GateResult, type MasterPack } from '@avc/masters';
 import { existsSync } from 'node:fs';
@@ -244,5 +245,7 @@ async function diffOptions(tx: Tx, pack: MasterPack): Promise<MasterChanges> {
 export async function loadMastersFromSource(db: Db, sourceDir: string, actor: Actor, opts: { force?: boolean } = {}) {
   const pack = await buildMasterPack(sourceDir);
   const gate = runGate(pack, { fileExists: (f) => existsSync(resolveModuleFile(sourceDir, f)) });
-  return applyMasterPack(db, pack, gate, actor, opts);
+  const r = await applyMasterPack(db, pack, gate, actor, opts);
+  clearClinicalMasters();
+  return r;
 }
