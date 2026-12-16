@@ -28,8 +28,8 @@ templates include it.
 
 Each diagnosis line has an ICD-10 column. When a diagnosis is picked, the code is suggested from its
 words (for example "Immature senile cataract" gives H25.0); the doctor can change or search it.
-The list holds about 400 WHO ICD-10 eye codes (H00 to H59 and related codes). It lives in
-`shared/src/icd10.ts` for now and should move into the masters later.
+The list holds about 400 WHO ICD-10 eye codes (H00 to H59 and related codes). Since M3 it
+lives in the OPH masters (sheets "ICD-10 eye codes" and "ICD-10 suggestions").
 
 Diagnosis, complaint and medicine search now matches every typed word in any order
 ("immature cat" finds "Cataract Immature").

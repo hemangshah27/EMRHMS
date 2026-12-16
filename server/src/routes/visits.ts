@@ -6,7 +6,6 @@ import {
   EYE_SECTIONS,
   ICD_FIELD,
   eyeSectionProblems,
-  isIcd10EyeCode,
   CancelRequest,
   CreateVisitRequest,
   SECTION,
@@ -21,13 +20,25 @@ import { appUser, appointment, observation, patient, visit, visitSection } from 
 import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, can, parse, requireAny } from '../http.js';
 import { nextNumber, todayLocal } from '../core/numbering.js';
+import { soleDoctorId } from './lists.js';
+import { icd10 } from '../clinical/masters.js';
+import { assistForVisit } from '../clinical/assist.js';
 
 const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
 
-/** A section that can be saved: a case paper section or an eye exam card. */
+/** Diagnosis workups (M3): one field per workup, DW-01 .. DW-99. */
+const WORKUP_FIELD = /^DW-\d{2}$/;
+/** Grade of a diagnosis line (M3): GR-01 .. GR-99. */
+const GRADE_FIELD = /^GR-\d{2}$/;
+
+/** A section that can be saved: a case paper section, an eye exam card or the workups (E-DW). */
 function findLayout(key: string) {
+  if (key === 'E-DW') return { key, title: 'Diagnosis workups', access: SECTION.diagnosisRx, fields: { has: (f: string) => WORKUP_FIELD.test(f) }, eye: false };
   const cp = CASE_PAPER.find((s) => s.key === key);
-  if (cp) return { key: cp.key, title: cp.title, access: cp.access, fields: new Set(sectionFields(cp).map((f) => f.field)), eye: false };
+  if (cp) {
+    const fields = new Set(sectionFields(cp).map((f) => f.field));
+    return { key: cp.key, title: cp.title, access: cp.access, fields: { has: (f: string) => fields.has(f) || (fields.has('GR') && GRADE_FIELD.test(f)) }, eye: false };
+  }
   const ey = EYE_SECTIONS.find((s) => s.key === key);
   if (ey) return { key: ey.key, title: ey.title, access: ey.access, fields: new Set(ey.fields), eye: true };
   return null;
@@ -59,7 +70,8 @@ export async function createVisit(
       reason: v.reason ?? null,
       mode: v.mode ?? (v.appointmentId ? 'VIS-10-002' : 'VIS-10-001'),
       status: VISIT_STATUS.waiting,
-      doctorId: v.doctorId ?? null,
+      // with one doctor in the clinic, the visit is theirs without anyone picking the name
+      doctorId: v.doctorId ?? (await soleDoctorId(db)),
       appointmentId: v.appointmentId ?? null,
       createdBy: me.id,
     })
@@ -101,6 +113,11 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const body = parse(VisitStatusRequest, req.body);
     if (!Object.values(VISIT_STATUS).includes(body.status as never)) throw new HttpError(400, 'Unknown visit status');
     if (body.status === VISIT_STATUS.cancelled && !body.reason) throw new HttpError(400, 'Give a reason to cancel a visit');
+    if (body.status === VISIT_STATUS.completed) {
+      // forced checks (FC-01, SA-31, SA-57 ...): the doctor confirms or dismisses each before closing
+      const a = await assistForVisit(ctx.db, req.params.id, req.user!.organisationId);
+      if (a.blockers.close.length) throw new HttpError(409, 'Before closing this visit, confirm or dismiss these checks', a.blockers.close.map((m) => ({ path: 'Clinical assist', message: m })));
+    }
     return ctx.db.transaction(async (tx) => {
       const before = await loadVisit(tx, req.params.id, req.user!.organisationId);
       const now = new Date();
@@ -158,8 +175,9 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const body = parse(SaveSectionRequest, req.body);
     const allowed = layout.fields;
     for (const e of body.entries) for (const v of e.values) if (!allowed.has(v.field)) throw new HttpError(400, `${v.field} does not belong to ${layout.title}`);
+    const icd = body.entries.some((e) => e.values.some((v) => v.field === ICD_FIELD)) ? (await icd10(ctx.db)).lookup : null;
     for (const e of body.entries)
-      for (const v of e.values) if (v.field === ICD_FIELD && !(v.text && isIcd10EyeCode(v.text))) throw new HttpError(400, `${v.text ?? ''} is not an ICD-10 code in the eye list`);
+      for (const v of e.values) if (v.field === ICD_FIELD && !(v.text && icd?.isCode(v.text))) throw new HttpError(400, `${v.text ?? ''} is not an ICD-10 code in the eye list`);
     if (layout.eye) {
       const problems = eyeSectionProblems(body.entries);
       if (problems.length) throw new HttpError(400, 'Please check the values', problems.map((m) => ({ path: layout.title, message: m })));

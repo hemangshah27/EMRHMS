@@ -23,11 +23,14 @@ export function PageSize({ size }: { size: 'A4' | 'A5' }) {
 }
 
 export function AutoPrint({ ready }: { ready: boolean }) {
+  // ?embed=1 shows the page inside the side-by-side history view without printing
+  const embed = new URLSearchParams(window.location.search).has('embed');
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || embed) return;
     const t = setTimeout(() => window.print(), 400);
     return () => clearTimeout(t);
-  }, [ready]);
+  }, [ready, embed]);
+  if (embed) return <style>{'body { zoom: 0.75; } .print-tools { display: none; }'}</style>;
   return (
     <div className="print-tools">
       <button className="primary" onClick={() => window.print()}>
@@ -90,8 +93,10 @@ export function Footer({ lh, sign }: { lh?: LetterheadSettings; sign?: boolean }
 
 /** Words for one field's saved values in one entry. */
 function valueText(use: FieldUse, rows: Obs[], label: (c: string | null) => string): string {
-  const mine = rows.filter((o) => o.fieldCode === use.field);
+  // grades (M3) are saved under the scale's own field (GR-01, GR-39 ...)
+  const mine = rows.filter((o) => (use.kind === 'grade' ? /^GR-\d{2}$/.test(o.fieldCode) : o.fieldCode === use.field));
   if (!mine.length) return '';
+  if (use.kind === 'grade') return mine.map((o) => label(o.valueCode)).join(', ');
   const eye = mine[0]?.eye ? ` (${mine[0].eye})` : '';
   switch (use.kind) {
     case 'number-per-option':
@@ -175,7 +180,7 @@ export function PrintVisitPage() {
       <AutoPrint ready={ready} />
       <Letterhead lh={lh.data?.letterhead} showDoctor />
       <h3 className="ptitle">Case paper</h3>
-      <PatientLine p={patient} extra={`Visit ${visit.visitDate} · #${visit.queueNo}${d.data!.doctorName ? ` · Dr ${d.data!.doctorName}` : ''}`} />
+      <PatientLine p={patient} extra={`Visit ${visit.visitDate} · #${visit.queueNo}${d.data!.doctorName ? ` · ${/^dr\b/i.test(d.data!.doctorName) ? '' : 'Dr '}${d.data!.doctorName}` : ''}`} />
       {patient.allergies && <div className="pline error">Allergies: {patient.allergies}</div>}
       {lists.data!.layout.map((s) => {
         const obs = observations.filter((o) => o.section === s.key);

@@ -38,7 +38,7 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           patientId: f.patientId || null,
           name: f.patientId ? null : f.name,
           mobile: f.mobile || null,
-          doctorId: f.doctorId || null,
+          doctorId: f.doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : null),
           reason: f.reason || null,
           note: f.note || null,
           minutes: Number(f.minutes),
@@ -151,7 +151,7 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           </div>
           <label>
             {t('doctor')}
-            <select value={f.doctorId} onChange={(e) => setF({ ...f, doctorId: e.target.value })}>
+            <select value={f.doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : '')} onChange={(e) => setF({ ...f, doctorId: e.target.value })}>
               <option value="" />
               {lists.data?.doctors.map((d) => (
                 <option key={d.id} value={d.id}>

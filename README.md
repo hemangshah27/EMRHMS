@@ -5,14 +5,14 @@ It runs on **one server PC inside the clinic**; every other PC opens it in Chrom
 clinic's own LAN or Wi-Fi. No internet is needed for daily work.
 
 The plan behind this code is the *AVC EMR technical plan* (milestones M0 to M6). This repository is
-at **milestone M2: eye examination** (M0 foundations and M1 core platform are below it). Eye clinical assist is M3.
+at **milestone M3: eye clinical assist** (M0 foundations, M1 core platform and M2 eye examination are below it).
 
 ## What M0 gives you
 
 | Part | What it does |
 | --- | --- |
 | **Masters** | Reads `module-index.xlsx` and the 13 module workbooks in `masters/source/`, checks them, and loads every list into the database. Codes are stored exactly as written and never change. |
-| **M0 gate** | Confirms that every one of the 25,434 codes in the module index's Code map is in its module file and sheet, that no module file has a code the index does not know, and that the database holds exactly what was checked. |
+| **M0 gate** | Confirms that every one of the 25,909 codes in the module index's Code map is in its module file and sheet, that no module file has a code the index does not know, and that the database holds exactly what was checked. |
 | **Users and tick-box access** | Each person has a login. An admin ticks View and Edit per section (registration, vision and refraction, billing, reports, settings ...). Templates (Receptionist, Optometrist, Doctor, Billing, Admin) fill the grid in one click. The server checks the tick boxes on every request. |
 | **Activity log** | Every sign-in, failed sign-in, change and backup is recorded with who, when, which PC, and before/after values. The database itself refuses to edit or delete log entries, and each entry is chained to the previous one by a hash, so tampering is detectable ("Check the log has not been changed"). |
 | **Encrypted backups** | Nightly backup (the first of each month is kept as the monthly archive), AES-256-GCM encrypted, copied to a USB drive folder when it is plugged in, old files pruned, and a monthly automatic "does it open" check. A recovery key is printed at setup; with it a backup opens on a new PC, and without it nobody can open one. |
@@ -45,6 +45,20 @@ See [docs/m1-core-platform.md](docs/m1-core-platform.md) for details.
 
 See [docs/m2-eye-examination.md](docs/m2-eye-examination.md) for details.
 
+## What M3 adds
+
+| Part | What it does |
+| --- | --- |
+| **Clinical assist panel** | Beside the visit: smart assist (SA), forced checks (FC) and red flags from the masters. The doctor answers each with an action button, OK or Not needed (with a note). Some hold a step: SA-02 (ADD at 40+) holds the glasses Rx, SA-31 / FC / allergy hold closing the visit. |
+| **Diagnosis workups** | Picking a diagnosis opens its workup (DW-01..36): symptoms, signs, tests and result values with units and usual ranges (red when outside). The doctor can add own items. |
+| **Grades** | Each diagnosis line has a Grade column with the scales that fit (GR, 54 scales) and the criteria table one click away. |
+| **Header strip** | Active diagnoses with grade, abnormal values in red with date and change, pending items and alerts, carried from earlier visits; "+N more" opens the full list; a flag can be cleared with a note. |
+| **History and trends** | Visit list, two case papers side by side, trend table and graph (normal band), grade change over a chosen period with myopia D/year, treatment timeline. |
+| **Masters** | ICD-10 eye list now in OPH masters (ICD-, ICDW- codes); option groups (OGR) and vitals value ranges in CORE. |
+| **Smaller fixes** | Sole doctor picked by default; compact registration form with upcoming appointments; grouped modifiers (severity / grade / course / location); vitals hover range and mouse-wheel steps. |
+
+See [docs/m3-eye-clinical-assist.md](docs/m3-eye-clinical-assist.md) for details.
+
 ## Folders
 
 ```
@@ -73,7 +87,7 @@ You need **Node.js 22 LTS** and **PostgreSQL 16** (on Windows, the EDB installer
    Edit `server/.env`: set `DATABASE_URL` to the database above, and `AVC_PG_BIN` to PostgreSQL's `bin` folder.
 3. Check the masters, then build and start:
    ```bash
-   npm run masters:check      # prints "GATE PASSED: 25434 codes match the module index."
+   npm run masters:check      # prints "GATE PASSED: 25909 codes match the module index."
    npm run build              # builds the browser app
    npm start                  # creates the tables, loads the masters, serves on port 8080
    ```

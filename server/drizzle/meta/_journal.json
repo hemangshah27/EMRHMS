@@ -29,6 +29,13 @@
       "when": 1797500000000,
       "tag": "0003_eye_tests_access",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0004_clinical_assist",
+      "breakpoints": true
     }
   ]
 }

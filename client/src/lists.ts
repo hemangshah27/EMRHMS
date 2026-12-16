@@ -27,6 +27,10 @@ export type CasePaperLists = {
   fields: { fieldCode: string; field: string; howRecorded: string | null; eye: string | null }[];
   options: Opt[];
   modules: string[];
+  /** Option groups (CORE "Option groups"): severity | grade | course | location ... */
+  groups?: { code: string; field: string; group: string; many: boolean; options: string[] }[];
+  /** Vital ranges by option code (CORE "Value ranges"). */
+  ranges?: Record<string, { from: number; to: number; step: number; unit: string | null; usual: string | null; normal: number | null; name: string }[]>;
 };
 
 export function useCasePaperLists() {
