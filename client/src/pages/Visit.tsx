@@ -25,10 +25,11 @@ import { IopCard, KeratometryCard } from '../eye/Tests';
 import { SegmentCard } from '../eye/Segment';
 import { BiometryCard } from '../eye/Biometry';
 import { t } from '../i18n';
-import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, type Opt } from '../lists';
+import { labelOf, seedLabels, useCasePaperLists, useCoreLists, useLabels, useRules, type Opt } from '../lists';
 import { ageSex, type Patient } from './Patients';
 import { AddSelect } from '../clinical/AddSelect';
 import { VisitArea } from '../clinical/Timeline';
+import { CaseToolsContext, DraftBar, LockBar, LockContext, SectionToolbar, entriesToObs, offerUndo, useCaseToolsBus, useDraft, type LoadMode, type ToolEntry } from '../clinical/SectionTools';
 import { useKeyAction, useSelectPatient } from '../keys';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
@@ -57,6 +58,8 @@ export type VisitDetail = {
   doctorName: string | null;
   sections: SectionRow[];
   observations: Obs[];
+  locked?: boolean;
+  lockHours?: number;
 };
 
 const toVal = (o: Obs): Val => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit });
@@ -101,6 +104,9 @@ export function VisitPage({ me }: { me: SessionUser }) {
   };
 
   useSelectPatient(d.data ? { patientId: d.data.patient.id, name: d.data.patient.name, visitId: d.data.visit.id } : null);
+  const toolsBus = useCaseToolsBus(id ?? '', d.data?.patient.id ?? '');
+  const [lockReason, setLockReason] = useState<string | null>(null);
+  const lock = { locked: !!d.data?.locked, lockHours: d.data?.lockHours ?? 0, reason: lockReason, setReason: setLockReason };
   useKeyAction('print', () => void window.open(`/print/visit/${id}`, '_blank'), !!d.data);
 
   if (!d.data || !lists.data) return <div className="muted">…</div>;
@@ -175,6 +181,8 @@ export function VisitPage({ me }: { me: SessionUser }) {
   ) : null;
   return (
     <ClinicalContext.Provider value={ctxValue}>
+    <CaseToolsContext.Provider value={toolsBus}>
+    <LockContext.Provider value={lock}>
     <VisitIdContext.Provider value={visit.id}>
     <CaseLists.Provider value={caseLists}>
     <div className={eyeClinic ? 'eye-visit' : ''}>
@@ -219,6 +227,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </div>
         </div>
         {msg && <p className="error">{msg}</p>}
+        <LockBar />
         <ReasonLine visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         <OccupationLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         <FlagsLine patientId={patient.id} visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.reports)} />
@@ -248,6 +257,8 @@ export function VisitPage({ me }: { me: SessionUser }) {
     </div>
     </CaseLists.Provider>
     </VisitIdContext.Provider>
+    </LockContext.Provider>
+    </CaseToolsContext.Provider>
     </ClinicalContext.Provider>
   );
 }
@@ -306,7 +317,11 @@ function SectionEditor(props: {
   editable: boolean;
   onSaved: () => void;
 }) {
-  const { layout, options, fieldNames, saved, meta, editable } = props;
+  const { layout, options, fieldNames, saved, meta } = props;
+  const lock = useContext(LockContext);
+  const rules = useRules();
+  // a locked visit opens for changes only after Edit with a reason (RUL-020)
+  const editable = props.editable && (!lock.locked || !!lock.reason);
   const initial = useMemo(() => toEntries(layout, saved), [saved, layout]);
   const [entries, setEntries] = useState<Entry[]>(initial);
   const [dirty, setDirty] = useState(false);
@@ -323,17 +338,43 @@ function SectionEditor(props: {
   };
   const mainIdx = entries.findIndex((e) => e.group === 'main');
 
+  const draft = useDraft(props.visitId, layout.key, entries, dirty, (e) => (setEntries(e), setDirty(true)));
   const save = async () => {
     setMsg('');
     try {
       const payload = entries.filter((e) => e.values.length).map((e) => ({ entryId: e.entryId, values: e.values }));
-      await api(`/api/visits/${props.visitId}/sections/${layout.key}`, { method: 'PUT', body: { entries: payload } });
+      const before = initial.filter((e) => e.values.length).map((e) => ({ entryId: e.entryId, values: e.values }));
+      const url = `/api/visits/${props.visitId}/sections/${layout.key}`;
+      const reason = lock.reason ?? undefined;
+      await api(url, { method: 'PUT', body: { entries: payload, reason } });
       setDirty(false);
       setMsg(t('saved'));
+      draft.clear();
+      if (rules.on('RUL-018', true))
+        offerUndo(`${layout.title} saved.`, async () => {
+          await api(url, { method: 'PUT', body: { entries: before, reason: reason ?? (lock.locked ? 'Undo' : undefined) } });
+          props.onSaved();
+        });
       props.onSaved();
     } catch (e) {
       setMsg(errorText(e));
     }
+  };
+
+  const loadFrom = (incoming: ToolEntry[], mode: LoadMode) => {
+    const loaded = toEntries(layout, entriesToObs(layout.key, incoming)).map((e) => ({ ...e, entryId: null }));
+    setEntries((cur) => {
+      if (mode === 'replace') return loaded;
+      const out = cur.map((e) => ({ ...e }));
+      const main = out.find((e) => e.group === 'main');
+      const add = loaded.find((e) => e.group === 'main');
+      if (main && add) {
+        const have = new Set(main.values.map((v) => `${v.field}|${v.eye ?? ''}`));
+        main.values = [...main.values, ...add.values.filter((v) => !have.has(`${v.field}|${v.eye ?? ''}`))];
+      }
+      return [...out, ...loaded.filter((e) => e.group !== 'main' && e.values.length)];
+    });
+    setDirty(true);
   };
 
   const prints = usePrints(props.visitId);
@@ -347,9 +388,11 @@ function SectionEditor(props: {
           <span className="muted small">
             {meta ? `${t('performedBy')}: ${meta.performedByName}, ${fmtDate(meta.performedAt)}${meta.updatedAt ? ` (changed ${fmtDate(meta.updatedAt)})` : ''}` : ''}
           </span>
+          <SectionToolbar sectionKey={layout.key} title={layout.title} editable={editable} get={() => entries.map((e) => ({ values: e.values }))} load={loadFrom} />
           {meta && <SectionPrintButton visitId={props.visitId} what={layout.key} mark={mark} changedAt={meta.updatedAt ?? meta.performedAt} />}
         </span>
       </div>
+      {editable && <DraftBar draft={draft} />}
       {layout.items.map((item, n) =>
         isRepeat(item) && item.display === 'family' ? (
           <div className="field-row" key={n}>

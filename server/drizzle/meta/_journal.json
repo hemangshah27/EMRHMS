@@ -92,6 +92,13 @@
       "when": 1797620006000,
       "tag": "0012_family",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797620007000,
+      "tag": "0013_case_templates",
+      "breakpoints": true
     }
   ]
 }

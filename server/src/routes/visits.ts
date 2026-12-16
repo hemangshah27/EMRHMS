@@ -24,6 +24,7 @@ import { soleDoctorId } from './lists.js';
 import { icd10 } from '../clinical/masters.js';
 import { assistForVisit } from '../clinical/assist.js';
 import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
+import { ruleValues } from './rules.js';
 
 const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
 
@@ -33,7 +34,7 @@ const WORKUP_FIELD = /^DW-\d{2}$/;
 const GRADE_FIELD = /^GR-\d{2}$/;
 
 /** A section that can be saved: a case paper section, an eye exam card or the workups (E-DW). */
-function findLayout(key: string) {
+export function findLayout(key: string) {
   if (key === 'E-DW') return { key, title: 'Diagnosis workups', access: SECTION.diagnosisRx, fields: { has: (f: string) => WORKUP_FIELD.test(f) }, eye: false };
   const cp = CASE_PAPER.find((s) => s.key === key);
   if (cp) {
@@ -82,6 +83,16 @@ export async function createVisit(
   if (v.appointmentId) await db.update(appointment).set({ status: 'APS-02', visitId: row!.id }).where(eq(appointment.id, v.appointmentId));
   await logActivity(db, actorOf(req), { action: 'visit.create', entity: 'visit', entityId: row!.id, section: SECTION.queue, after: row });
   return row!;
+}
+
+/**
+ * A visit is locked some hours after it was completed (Settings > Rules RUL-020, 0 = never). A locked visit
+ * can still be changed, but every change needs a reason, kept in the activity log.
+ */
+export async function lockInfo(db: DbOrTx, v: { completedAt: Date | null; status: string }) {
+  const hours = (await ruleValues(db)).num('RUL-020', 24);
+  const locked = hours > 0 && v.status === VISIT_STATUS.completed && !!v.completedAt && Date.now() - v.completedAt.getTime() > hours * 3600_000;
+  return { locked, lockHours: hours };
 }
 
 async function loadVisit(db: DbOrTx, id: string, orgId: string) {
@@ -169,7 +180,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
       .orderBy(asc(observation.section), asc(observation.position), asc(observation.performedAt));
     const [doctor] = v.doctorId ? await ctx.db.select({ name: appUser.displayName }).from(appUser).where(eq(appUser.id, v.doctorId)) : [];
     await logActivity(ctx.db, actorOf(req), { action: 'visit.view', entity: 'visit', entityId: v.id, section: SECTION.examination });
-    return { visit: v, patient: p, doctorName: doctor?.name ?? null, sections, observations: obs };
+    return { visit: v, patient: p, doctorName: doctor?.name ?? null, sections, observations: obs, ...(await lockInfo(ctx.db, v)) };
   });
 
   /**
@@ -196,6 +207,8 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     return ctx.db.transaction(async (tx) => {
       const v = await loadVisit(tx, req.params.id, me.organisationId);
       if (v.status === VISIT_STATUS.cancelled) throw new HttpError(409, 'This visit was cancelled');
+      const lock = await lockInfo(tx, v);
+      if (lock.locked && !body.reason) throw new HttpError(423, `This visit is locked (completed more than ${lock.lockHours} hours ago). Give a reason to change it.`);
       const existing = await tx
         .select()
         .from(observation)
@@ -253,7 +266,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
           entityId: v.id,
           section: layout.access,
           before: cancel.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit })),
-          after: toInsert.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit })),
+          after: toInsert.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit, ...(lock.locked ? { reason: body.reason } : {}) })),
         });
       }
       return { added: toInsert.length, cancelled: cancel.length, kept: keep.size };

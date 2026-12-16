@@ -95,8 +95,27 @@ PR 7 holds everything above. The rest goes in later PRs, in this order. Every it
 
 | PR | Items | Status |
 |---|---|---|
-| A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | To do |
+| A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | Built |
 | B. Front desk | QR token slip, quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, large text / high contrast | To do |
 | C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit | To do |
 | D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area | To do |
 | E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients | To do |
+
+## Section toolbar, Undo, drafts, visit lock (PR A)
+
+Every case paper section and eye card has the same buttons (CORE "Section toolbar" STB-01..07). The keys work
+while the cursor is in that section:
+
+| Button | Sub-options | Keys | Rule |
+|---|---|---|---|
+| ⟲ Past visit | this patient's earlier visits with the section filled; Replace or Add | Ctrl+Shift+L | RUL-014 |
+| ⇆ Other patient | find the patient, pick a visit; Replace or Add (the look is logged) | Ctrl+Shift+O | RUL-015 |
+| ▤ Template | this section, or all sections the template fills; Replace or Add | Ctrl+Shift+T | RUL-016 |
+| ＋ Save as template | name it (e.g. the disease), tick the sections on screen, clinic or only me | Ctrl+Shift+S | RUL-016, RUL-017 |
+| ✎ Edit | a locked visit opens with a reason, kept in the activity log with each change | Ctrl+Shift+E | RUL-020 (hours, 0 = never) |
+| Print | the section print button, as before | | |
+| Undo | 10 seconds after a section save or a visit cancel | Ctrl+Shift+Z | RUL-018 |
+
+Copying or applying only fills the form; nothing is saved until Save. "Add" keeps what is there and fills the
+rest (repeat lines are added). Unsaved changes are kept on the PC while typing and offered back when the case
+paper is opened again (RUL-019). Templates live in table case_template and are retired, never deleted.

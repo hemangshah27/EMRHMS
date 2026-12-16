@@ -6,7 +6,8 @@ import { SECTION, VISIT_STATUS, type SessionUser } from '@avc/shared';
 import { api, errorText } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
-import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
+import { offerUndo } from '../clinical/SectionTools';
 import { ageSex } from './Patients';
 import { CancelBox } from '../clinical/CancelBox';
 import { MobileCheck } from '../clinical/MobileCheck';
@@ -37,6 +38,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
   const setMine = (on: boolean) => (localStorage.setItem('avc.queueMine', on ? '1' : '0'), setMineState(on));
   const [cancelId, setCancelId] = useState<string | null>(null);
   const sel = useSelected();
+  const rules = useRules();
   const q = useQuery({
     queryKey: ['queue', date],
     queryFn: () => api<{ date: string; visits: Row[] }>(`/api/queue${date ? `?date=${date}` : ''}`),
@@ -48,8 +50,15 @@ export function QueuePage({ me }: { me: SessionUser }) {
   const billCount = (visitId: string) => toBill.data?.pending.find((p) => p.visitId === visitId)?.n ?? 0;
   const status = async (id: string, s: string, reason?: string) => {
     try {
+      const was = q.data?.visits.find((r) => r.visit.id === id)?.visit.status;
       await api(`/api/visits/${id}/status`, { body: { status: s, reason } });
       setCancelId(null);
+      // RUL-018: a cancelled visit can be taken back for 10 seconds
+      if (s === VISIT_STATUS.cancelled && was && rules.on('RUL-018', true))
+        offerUndo('Visit cancelled.', async () => {
+          await api(`/api/visits/${id}/status`, { body: { status: was } });
+          void q.refetch();
+        });
       void q.refetch();
     } catch (e) {
       setMsg(errorText(e));

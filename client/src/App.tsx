@@ -26,6 +26,7 @@ import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
 import { codeOf, screenOf } from './screens';
 import { AltLabel, KeyLayer, useKeys } from './KeyLayer';
+import { UndoToast } from './clinical/SectionTools';
 import { KeysPage } from './pages/Keys';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
@@ -166,6 +167,7 @@ function Chrome({ user }: { user: SessionUser }) {
         </nav>
       )}
       <KeyLayer links={links} onSwitchUser={() => void signOut()} />
+      <UndoToast />
       <main>
         <Routes>
           <Route path="/" element={<HomePage user={user} status={status.data} />} />

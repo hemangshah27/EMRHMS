@@ -601,3 +601,19 @@ label.check.inline-check { display: inline-flex; margin: 0 0 0 0.6rem; }
 .ok {
   color: #166534;
 }
+
+/* section toolbar (Dec 2026) */
+.section-tools { position: relative; display: inline-flex; }
+.section-tools .tool { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: #f8fafc; }
+.section-tools .tool.on { background: #e3f1f8; border-color: #9ccbe2; }
+.tool-pop { position: absolute; right: 0; top: 110%; z-index: 30; width: min(560px, 92vw); max-height: 60vh; overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.15); padding: 10px 12px; text-align: left; }
+.tool-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.tool-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #eef1f5; }
+.tool-list .col { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.tool-pop .col { display: flex; flex-direction: column; gap: 8px; }
+@media (max-width: 700px) { .section-tools .tool { font-size: 11px; padding: 2px 5px; } .tool-pop { position: fixed; left: 4vw; right: 4vw; top: 15vh; width: auto; } }
+.lock-bar { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 8px; padding: 6px 10px; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lock-bar.open { background: #ecfdf5; border-color: #10b981; }
+.draft-bar { background: #eff6ff; border: 1px dashed #60a5fa; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+.undo-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 44px; z-index: 60; background: #1f2937; color: #fff; padding: 8px 14px; border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); display: flex; gap: 10px; align-items: center; }
+.plain { border: 0; padding: 0; margin: 0; min-width: 0; }

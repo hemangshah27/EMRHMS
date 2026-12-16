@@ -104,6 +104,8 @@ export const SaveSectionRequest = z.object({
       }),
     )
     .max(200),
+  /** Why a locked visit is changed (Settings > Rules RUL-020). */
+  reason: z.string().trim().min(3, 'Give a reason').max(500).optional().nullable(),
 });
 export type SaveSectionRequest = z.infer<typeof SaveSectionRequest>;
 

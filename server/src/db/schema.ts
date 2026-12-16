@@ -411,6 +411,23 @@ export const visit = pgTable(
   (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
 );
 
+/**
+ * Case paper templates (Dec 2026): a fully or partly filled case paper (or chosen sections) saved under a name,
+ * e.g. for a disease, and applied to another patient. sections = { [section key]: [{ values }] } in the same
+ * shape as a section save. owner_id null = shared with the whole clinic.
+ */
+export const caseTemplate = pgTable('case_template', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  name: text('name').notNull(),
+  sections: jsonb('sections').notNull(),
+  ownerId: uuid('owner_id'),
+  useCount: integer('use_count').notNull().default(0),
+  createdAt: createdAt(),
+  createdBy: uuid('created_by'),
+  retiredAt: timestamp('retired_at', { withTimezone: true }),
+});
+
 /** A family (Dec 2026): patients who share a mobile number or are related. The main member's patient ID is the reference. */
 export const family = pgTable('family', {
   id: uuid('id').primaryKey().defaultRandom(),
