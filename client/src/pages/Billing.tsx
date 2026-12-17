@@ -1,13 +1,18 @@
+import { openFollowUpMessage, say, useKeyAction, useSelectPatient } from '../keys';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useStartArea } from '../clinical/Timeline';
 import { BILL_STATUS, DISCOUNT, SECTION, paiseToRupees, type SessionUser } from '@avc/shared';
 import { api, errorText, fmtDate } from '../api';
 import { canEdit } from '../App';
 import { t } from '../i18n';
-import { labelOf, seedLabels, useCoreLists } from '../lists';
+import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
 import type { Patient } from './Patients';
 import { useVisitCharges } from '../clinical/Charges';
+import { CancelBox } from '../clinical/CancelBox';
+import { PatientFinder } from '../clinical/PatientFinder';
+import { AddSelect } from '../clinical/AddSelect';
 
 type Service = { code: string; label: string; module: string; rate: number | null; active: boolean };
 export type BillDetail = {
@@ -25,6 +30,7 @@ export type BillDetail = {
     status: string;
     payerType: string | null;
     cancelReason: string | null;
+    visitId?: string | null;
     createdAt: string;
   };
   items: { id: string; code: string; description: string; qty: number; ratePaise: number; amountPaise: number }[];
@@ -52,7 +58,7 @@ export function BillsPage({ me }: { me: SessionUser }) {
         <div className="row">
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           {canEdit(me, SECTION.billing) && (
-            <button className="primary" onClick={() => nav('/patients')}>
+            <button className="primary" onClick={() => nav('/billing/new')}>
               {t('newBill')}…
             </button>
           )}
@@ -100,17 +106,22 @@ export function NewBillPage() {
   const p = useQuery({ queryKey: ['patient', patientId], enabled: !!patientId, queryFn: () => api<{ patient: Patient }>(`/api/patients/${patientId}`) });
   const services = useQuery({ queryKey: ['rates'], queryFn: () => api<{ services: Service[] }>('/api/settings/rates') });
   const [lines, setLines] = useState<Line[]>([]);
-  const [pick, setPick] = useState('');
   const [discType, setDiscType] = useState<string>(DISCOUNT.none);
   const [discValue, setDiscValue] = useState('');
   const [discReason, setDiscReason] = useState('');
   const [payNow, setPayNow] = useState(true);
+  const rules = useRules();
+  // RUL-010: "Receive payment now" ticked at start or not
+  useEffect(() => {
+    if (rules.data) setPayNow(rules.on('RUL-010', true));
+  }, [rules.data]);
   const [method, setMethod] = useState('BL-02-001');
   const [amount, setAmount] = useState<string | null>(null);
   const [ref, setRef] = useState('');
   const [err, setErr] = useState('');
   // procedures the optometrist or doctor marked on this visit come onto the bill by themselves
   const charges = useVisitCharges(visitId);
+  useStartArea(visitId, 'ARE-07');
   const pending = charges.data?.charges.filter((c) => !c.billed) ?? [];
   const [prefilled, setPrefilled] = useState(false);
   useEffect(() => {
@@ -131,15 +142,27 @@ export function NewBillPage() {
   const dv = Number(discValue || 0);
   const discount = discType === DISCOUNT.percent ? Math.round((subtotal * dv) / 100) : discType === DISCOUNT.fixed ? Math.round(dv * 100) : 0;
   const total = Math.max(0, subtotal - discount);
+  const discountNeedsReason = discount > 0 && !discReason.trim() && rules.on('RUL-009', true);
   const payAmount = amount ?? (total / 100).toFixed(2);
+
+  useSelectPatient(p.data ? { patientId, name: p.data.patient.name, visitId } : null);
+  useKeyAction('bill-add', () => document.querySelector<HTMLSelectElement>('select.add-select')?.focus(), !!patientId);
+  useKeyAction('paid-save-message', () => save({ paidInFull: true, message: true }), !!patientId);
 
   const add = (code: string) => {
     const s = services.data?.services.find((x) => x.code === code);
     if (s) setLines([...lines, { code, label: s.label, qty: 1, rate: s.rate != null ? String(s.rate) : '' }]);
-    setPick('');
   };
-  const save = async () => {
+  /** F5 (paid · save · message): the whole amount is taken as paid, the bill saved, then the follow-up message opens. */
+  const save = async (opts: { paidInFull?: boolean; message?: boolean } = {}) => {
     setErr('');
+    if (!lines.length) {
+      setErr('Add a service first.');
+      return;
+    }
+    const payment = opts.paidInFull
+      ? total > 0 ? { method, amount: total / 100, reference: ref || null } : null
+      : payNow && Number(payAmount) > 0 ? { method, amount: Number(payAmount), reference: ref || null } : null;
     try {
       const r = await api<BillDetail>('/api/bills', {
         body: {
@@ -147,16 +170,25 @@ export function NewBillPage() {
           visitId,
           items: lines.map((l) => ({ code: l.code, qty: l.qty, rate: Number(l.rate || 0) })),
           discount: discType !== DISCOUNT.none && dv > 0 ? { type: discType, value: dv, reason: discReason || null } : null,
-          payment: payNow && Number(payAmount) > 0 ? { method, amount: Number(payAmount), reference: ref || null } : null,
+          payment,
         },
       });
+      if (opts.message) await openFollowUpMessage(patientId, visitId).catch(() => say('Bill saved. The message could not be made.'));
+      else if (opts.paidInFull) say('Bill saved and marked paid.');
       nav(`/billing/${r.bill.id}`);
     } catch (e) {
       setErr(errorText(e));
     }
   };
 
-  if (!patientId) return <div className="card">Open a patient or the queue, then press “{t('newBill')}”.</div>;
+  if (!patientId)
+    return (
+      <div className="card">
+        <h2>{t('newBill')}</h2>
+        <p className="muted">Find the patient (type, then ↓ and Enter). From the queue or a patient page the bill opens for that patient straight away.</p>
+        <PatientFinder autoFocus onPick={(pt) => nav(`/billing/new?patient=${pt.id}`, { replace: true })} />
+      </div>
+    );
   return (
     <div className="card">
       <h2>
@@ -168,16 +200,11 @@ export function NewBillPage() {
         </p>
       )}
       <div className="row">
-        <select value={pick} onChange={(e) => add(e.target.value)}>
-          <option value="">+ Add a service…</option>
-          {services.data?.services
-            .filter((s) => s.active)
-            .map((s) => (
-              <option key={s.code} value={s.code}>
-                {s.label} {s.rate != null ? `(₹ ${s.rate})` : ''}
-              </option>
-            ))}
-        </select>
+        <AddSelect
+          placeholder="+ Add a service…"
+          options={(services.data?.services ?? []).filter((s) => s.active).map((s) => ({ value: s.code, label: `${s.label} ${s.rate != null ? `(₹ ${s.rate})` : ''}` }))}
+          onAdd={add}
+        />
       </div>
       <table className="data">
         <thead>
@@ -255,7 +282,8 @@ export function NewBillPage() {
         )}
       </div>
       {err && <p className="error">{err}</p>}
-      <button className="primary" disabled={!lines.length} onClick={save}>
+      {discountNeedsReason && <p className="error small">Give a reason for the discount (rule RUL-009).</p>}
+      <button className="primary" disabled={!lines.length || discountNeedsReason} onClick={() => save()}>
         {t('save')} {t('bill').toLowerCase()}
       </button>
     </div>
@@ -270,7 +298,23 @@ export function BillDetailPage({ me }: { me: SessionUser }) {
   const [amount, setAmount] = useState('');
   const [ref, setRef] = useState('');
   const [msg, setMsg] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   if (lists.data) seedLabels([...lists.data.billStatuses, ...lists.data.paymentMethods, ...lists.data.discountTypes]);
+  useSelectPatient(d.data ? { patientId: d.data.patient.id, name: d.data.patient.name, billId: d.data.bill.id, visitId: d.data.bill.visitId ?? null } : null);
+  useKeyAction('print', () => void window.open(`/print/bill/${id}`, '_blank'), !!d.data);
+  useKeyAction(
+    'paid-save-message',
+    async () => {
+      const bd = d.data!;
+      const owed = bd.bill.totalPaise - bd.bill.paidPaise;
+      if (owed > 0 && bd.bill.status !== BILL_STATUS.cancelled && canEdit(me, SECTION.billing)) {
+        await api(`/api/bills/${bd.bill.id}/payments`, { body: { method, amount: owed / 100, reference: ref || null } });
+        void d.refetch();
+      }
+      await openFollowUpMessage(bd.patient.id, bd.bill.visitId ?? null);
+    },
+    !!d.data,
+  );
   if (!d.data) return <div className="muted">…</div>;
   const { bill: b, items, payments, patient } = d.data;
   const due = b.totalPaise - b.paidPaise;
@@ -286,11 +330,10 @@ export function BillDetailPage({ me }: { me: SessionUser }) {
       setMsg(errorText(e));
     }
   };
-  const cancel = async () => {
-    const reason = prompt('Why is this bill cancelled? (The bill keeps its number and stays on record.)');
-    if (!reason) return;
+  const cancel = async (reason: string) => {
     try {
       await api(`/api/bills/${b.id}/cancel`, { body: { reason } });
+      setCancelling(false);
       void d.refetch();
     } catch (e) {
       setMsg(errorText(e));
@@ -306,12 +349,15 @@ export function BillDetailPage({ me }: { me: SessionUser }) {
         <div className="row">
           <button onClick={() => window.open(`/print/bill/${b.id}`, '_blank')}>{t('print')}</button>
           {editable && (
-            <button className="link" onClick={cancel}>
+            <button className="link" onClick={() => setCancelling(true)}>
               {t('cancel')} {t('bill').toLowerCase()}
             </button>
           )}
         </div>
       </div>
+      {cancelling && (
+        <CancelBox title="Why is this bill cancelled? It keeps its number and stays on record." reasons={lists.data?.billCancelReasons ?? []} onConfirm={cancel} onClose={() => setCancelling(false)} />
+      )}
       <p>
         {patient.name} <span className="code">{patient.patientNo}</span> · {b.billDate} · by {d.data.createdByName}
       </p>

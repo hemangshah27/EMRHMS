@@ -63,6 +63,25 @@ async function coreList(db: DbOrTx, listCode: string) {
 }
 
 /**
+ * A CORE "Form lists" list (SEX, BLG, APM, VCX, BCX): small lists that forms used to have written in the
+ * code. "Saved as" is what the record stores (M, A+, 10), so records made before the list moved stay valid.
+ */
+async function formList(db: DbOrTx, listCode: string) {
+  const rows = await db
+    .select({ code: masterItem.code, data: masterItem.data })
+    .from(masterItem)
+    .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Form lists'), sql`${masterItem.data}->>'List code' = ${listCode}`))
+    .orderBy(asc(masterItem.rowNo));
+  return rows
+    .filter((r) => !/retired/i.test(String((r.data as Record<string, unknown>)['Status'] ?? '')))
+    .map((r) => {
+      const d = r.data as Record<string, unknown>;
+      const saved = d['Saved as'];
+      return { code: r.code!, label: String(d['Item'] ?? r.code), value: saved == null || saved === '' ? r.code! : String(saved) };
+    });
+}
+
+/**
  * Lists every signed-in user needs to fill a form. Options are limited to Active options of
  * the modules switched on here; retired options stay readable through /api/lists/labels.
  */
@@ -241,6 +260,12 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       paymentMethods: await opt('BL-02'),
       discountTypes: await opt('BL-03'),
       billStatuses: await opt('BL-04'),
+      sexes: await formList(ctx.db, 'SEX'),
+      bloodGroups: await formList(ctx.db, 'BLG'),
+      appointmentLengths: await formList(ctx.db, 'APM'),
+      visitCancelReasons: await formList(ctx.db, 'VCX'),
+      billCancelReasons: await formList(ctx.db, 'BCX'),
+      familyRelations: await formList(ctx.db, 'FRL'),
       doctors,
     };
   });

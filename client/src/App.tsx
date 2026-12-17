@@ -24,6 +24,10 @@ import { PrintBillPage, PrintRxPage, PrintVisitPage, PrintSectionPage } from './
 import { PrintEyeRxPage, PrintGlassesPage } from './pages/PrintEye';
 import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
+import { codeOf, screenOf } from './screens';
+import { AltLabel, KeyLayer, useKeys } from './KeyLayer';
+import { UndoToast } from './clinical/SectionTools';
+import { KeysPage } from './pages/Keys';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
   const g = user?.grants.find((x) => x.section === section);
@@ -38,7 +42,17 @@ export function App() {
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ user: SessionUser | null }>('/api/auth/me') });
 
   if (setup.isLoading || me.isLoading) return <div className="center muted">Loading…</div>;
-  if (setup.error) return <div className="center error">The server is not answering. Check that the server PC is on.</div>;
+  if (setup.error)
+    return (
+      <div className="center error">
+        <div>
+          The clinic server is not answering. Check that the server PC is on and that this device is on the clinic network (LAN or Wi-Fi).
+          <div className="row">
+            <button onClick={() => location.reload()}>Try again</button>
+          </div>
+        </div>
+      </div>
+    );
   if (!setup.data?.setupDone) return <SetupPage />;
   if (!me.data?.user) return <LoginPage />;
   setLanguage(me.data.user.language);
@@ -70,6 +84,10 @@ function Chrome({ user }: { user: SessionUser }) {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [lockedMsg, setLockedMsg] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const loc = useLocation();
+  const screen = screenOf(loc.pathname);
+  useEffect(() => setMenuOpen(false), [loc.pathname]);
   const status = useQuery({ queryKey: ['status'], queryFn: () => api<HealthReport>('/api/status'), refetchInterval: 5 * 60_000 });
 
   const signOut = async (msg?: string) => {
@@ -100,21 +118,35 @@ function Chrome({ user }: { user: SessionUser }) {
     { to: '/backups', label: t('backups'), show: canView(user, SECTION.backups) },
   ];
 
+  const shown = links.filter((l) => l.show);
+  const alt = useKeys().data?.alt ?? {};
+  // phone: the four desk screens sit in a bar at the bottom; everything else is under "Menu"
+  const bottom = shown.filter((l) => ['/queue', '/patients', '/appointments', '/billing'].includes(l.to)).slice(0, 4);
+
   return (
-    <div className="shell">
+    <div className={`shell ${menuOpen ? 'menu-open' : ''}`}>
       <header className="top">
         <span className="brand">AVC EMR</span>
+        {screen && (
+          <span className="screen-tag" title="Screen code from the naming guide: use it when you give an instruction">
+            {screen.code} <span className="screen-name">{screen.name}</span>
+          </span>
+        )}
+        <button className="menu-btn" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+          {menuOpen ? '✕ Close' : '☰ Menu'}
+        </button>
         <nav>
-          {links
-            .filter((l) => l.show)
-            .map((l) => (
-              <NavLink key={l.to} to={l.to} end={l.to === '/'}>
-                {l.label}
-              </NavLink>
-            ))}
+          {shown.map((l) => (
+            <NavLink key={l.to} to={l.to} end={l.to === '/'} title={`${codeOf(l.to)} ${l.label}${alt[codeOf(l.to)] ? ` · Alt + ${alt[codeOf(l.to)]}` : ''}`}>
+              <span className="nav-code">{codeOf(l.to)}</span> <AltLabel label={l.label} letter={alt[codeOf(l.to)]} />
+            </NavLink>
+          ))}
         </nav>
         <span className="who">
           {user.displayName}
+          <NavLink to="/keys" className="link small" title={`My function keys${alt['Z7'] ? ` · Alt + ${alt['Z7']}` : ''}`}>
+            <AltLabel label="Keys" letter={alt['Z7']} />
+          </NavLink>
           <button className="link" onClick={() => signOut()} title="Keep this screen for the next person and sign in as someone else">
             {t('switchUser')}
           </button>
@@ -125,6 +157,17 @@ function Chrome({ user }: { user: SessionUser }) {
           No backup in the last 26 hours. Open <NavLink to="/backups">Backups</NavLink> and run one now.
         </div>
       )}
+      {bottom.length > 1 && (
+        <nav className="bottom-bar">
+          {bottom.map((l) => (
+            <NavLink key={l.to} to={l.to}>
+              {l.label}
+            </NavLink>
+          ))}
+        </nav>
+      )}
+      <KeyLayer links={links} onSwitchUser={() => void signOut()} />
+      <UndoToast />
       <main>
         <Routes>
           <Route path="/" element={<HomePage user={user} status={status.data} />} />
@@ -145,6 +188,7 @@ function Chrome({ user }: { user: SessionUser }) {
           <Route path="/masters" element={<MastersPage me={user} />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/backups" element={<BackupsPage me={user} />} />
+          <Route path="/keys" element={<KeysPage />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </main>

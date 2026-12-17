@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import type { Patient } from './Patients';
 import { APPOINTMENT_STATUS, SECTION, type SessionUser } from '@avc/shared';
 import { api, errorText } from '../api';
 import { canEdit } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists } from '../lists';
-import type { Patient } from './Patients';
+import { PatientFinder } from '../clinical/PatientFinder';
 
 type Row = {
   appointment: { id: string; patientId: string | null; name: string | null; mobile: string | null; startAt: string; minutes: number; status: string; reason: string | null; note: string | null; visitId: string | null };
@@ -23,9 +25,15 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
   const [date, setDate] = useState(localDate());
   const [msg, setMsg] = useState('');
   const list = useQuery({ queryKey: ['appointments', date], queryFn: () => api<{ appointments: Row[] }>(`/api/appointments?date=${date}`) });
-  const [f, setF] = useState({ time: '10:00', minutes: '10', name: '', mobile: '', patientId: '', doctorId: '', reason: '', note: '' });
-  const [pq, setPq] = useState('');
-  const found = useQuery({ queryKey: ['patients', pq], enabled: pq.length >= 2, queryFn: () => api<{ patients: Patient[] }>(`/api/patients?q=${encodeURIComponent(pq)}&limit=8`) });
+  const [f, setF] = useState({ time: nextSlot(), minutes: '10', name: '', mobile: '', patientId: '', patientLabel: '', doctorId: '', reason: '', note: '' });
+  // F1 from a patient: the booking form opens with that patient filled in
+  const [sp] = useSearchParams();
+  const forPatient = sp.get('patient');
+  const pre = useQuery({ queryKey: ['patient', forPatient], enabled: !!forPatient, queryFn: () => api<{ patient: Patient }>(`/api/patients/${forPatient}`) });
+  useEffect(() => {
+    const pt = pre.data?.patient;
+    if (pt) setF((x) => ({ ...x, patientId: pt.id, patientLabel: `${pt.name} (${pt.patientNo})`, mobile: pt.mobile ?? '' }));
+  }, [pre.data?.patient.id]);
   if (lists.data) seedLabels([...lists.data.appointmentStatuses, ...lists.data.visitReasons]);
   const editable = canEdit(me, SECTION.queue);
 
@@ -45,8 +53,7 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           startAt: new Date(`${date}T${f.time}:00`).toISOString(),
         },
       });
-      setF({ ...f, name: '', mobile: '', patientId: '', note: '' });
-      setPq('');
+      setF({ ...f, name: '', mobile: '', patientId: '', patientLabel: '', note: '' });
       void list.refetch();
     } catch (e) {
       setMsg(errorText(e));
@@ -110,20 +117,18 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
         {list.data?.appointments.length === 0 && <p className="muted">No appointments on this day.</p>}
       </div>
       {editable && (
-        <form className="card" onSubmit={book}>
+        <form className="card" onSubmit={book} data-enter-next>
           <h3>{t('book')}</h3>
-          <label>
-            Registered patient (search)
-            <input value={pq} onChange={(e) => (setPq(e.target.value), setF({ ...f, patientId: '' }))} placeholder={t('searchPatient')} />
-          </label>
-          {pq.length >= 2 && !f.patientId && (
-            <ul className="list">
-              {found.data?.patients.map((p) => (
-                <li key={p.id} onClick={() => (setF({ ...f, patientId: p.id, mobile: p.mobile ?? '' }), setPq(`${p.name} (${p.patientNo})`))}>
-                  {p.name} <span className="code">{p.patientNo}</span>
-                </li>
-              ))}
-            </ul>
+          <span className="field-label">Registered patient (type, then ↓ and Enter)</span>
+          {f.patientId ? (
+            <div className="row">
+              <span className="picked">{f.patientLabel}</span>
+              <button type="button" className="link" onClick={() => setF({ ...f, patientId: '', patientLabel: '', mobile: '' })}>
+                change
+              </button>
+            </div>
+          ) : (
+            <PatientFinder placeholder={t('searchPatient')} onPick={(p) => setF({ ...f, patientId: p.id, patientLabel: `${p.name} (${p.patientNo})`, mobile: p.mobile ?? '' })} />
           )}
           {!f.patientId && (
             <label>
@@ -149,8 +154,10 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
             <label>
               Minutes
               <select value={f.minutes} onChange={(e) => setF({ ...f, minutes: e.target.value })}>
-                {[5, 10, 15, 20, 30].map((m) => (
-                  <option key={m}>{m}</option>
+                {(lists.data?.appointmentLengths ?? []).map((m) => (
+                  <option key={m.code} value={m.value}>
+                    {m.value}
+                  </option>
                 ))}
               </select>
             </label>
@@ -186,6 +193,14 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
       )}
     </div>
   );
+}
+
+/** The next free 5-minute time from now (10:00 before opening hours or after closing). */
+function nextSlot(): string {
+  const d = new Date();
+  const m = Math.ceil((d.getHours() * 60 + d.getMinutes() + 1) / 5) * 5;
+  if (m < 7 * 60 || m >= 22 * 60) return '10:00';
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 }
 
 /** Appointment times every 5 minutes, 7 am to 10 pm (plus the saved time if it is off the grid). */

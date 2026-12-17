@@ -1,0 +1,121 @@
+# Core review (December 2026)
+
+The doctor paused new eye (OPH/OPT) work so the CORE platform could be checked against the clinic's
+standing rules first:
+
+- as few clicks as possible: forms that are always needed stay open; point and turn the mouse wheel to
+  choose; a click or Enter saves; Tab and the arrow keys work everything without a mouse;
+- one shared value shown the same at every desk; the clinic's only doctor picked by default;
+- every list kept in the master workbooks, with codes.
+
+## Gaps found and what was done
+
+| # | Screen | Gap | Fix |
+|---|---|---|---|
+| 1 | B1 Billing, B3 Estimate, O1 Case paper | Turning the mouse wheel over a "+ add…" list added one item per turn of the wheel | `AddSelect`: the wheel and arrows only move through the list; a click or Enter adds |
+| 2 | R1 Queue, B1 Bill | Cancelling opened a browser pop-up for the reason (blocks the screen, no list) | Inline cancel box: one click on a reason from the masters (VCX visit, BCX bill), note if needed, Esc closes |
+| 3 | R2 New patient, R3 Book | Enter in a text box sent the form, though the hint says "Enter next box" | Forms marked `data-enter-next`: Enter moves to the next box; Enter on the button saves |
+| 4 | R2, R3 | Sex, blood group and appointment length were written in the code | CORE "Form lists" sheet: SEX-01..03, BLG-01..08, APM-01..05 (+ VCX-01..06, BCX-01..05). "Saved as" keeps what records store (M, A+, 10) |
+| 5 | B1 | "New bill" sent the user to the Patients screen | New bill opens a patient search: type, ↓, Enter |
+| 6 | R3 | Patient search results could only be clicked; time always started at 10:00 | Same keyboard search; time starts at the next 5-minute slot |
+| 7 | R1 | Rows could not be reached by keyboard; "Mine only" reset on every visit | Tab to a row, ↑ ↓ move, Enter opens the case paper; "Mine only" remembered on the PC |
+| 8 | H1 Home | Still said "milestone M0, patient screens arrive in M1" | Today's work: waiting / with doctor / done, appointments today, money received, one tap to each desk; status cards for admins only |
+| 9 | All | No way to name a screen in an instruction | Screen code from the naming guide in the top bar and the menu (H1, R1, R2, R3, R7, O1, O7, B1, B3, P1, G2, Z2..Z6) |
+| 10 | All (phone) | Menu filled half the screen, tables ran off the edge, case paper wider than the phone | Phone layout: bottom bar (Queue, Patients, Appointments, Billing) + Menu, queue rows as cards, one-column case paper, 16 px boxes (no zoom on tap) |
+| 11 | All (phone) | No home-screen app | Web app manifest, icons, service worker (screens only, never patient data) |
+| 12 | All (touch) | Hover-to-focus could jump the focus on a touch screen | Hover focus only with a real mouse |
+
+Not changed (waiting for the doctor): a separate *Sort order* column for lists, so the order shown does
+not depend on the codes. Proposed, not yet approved.
+
+## Phone: home-screen app on the clinic Wi-Fi
+
+1. Phone on the clinic Wi-Fi. Open Chrome (Android) or Safari (iPhone) at `http://<server-ip>:8080`.
+2. Android: menu ⋮ → *Add to Home screen*. iPhone: Share → *Add to Home Screen*.
+3. Sign in once; the icon opens the software like an app.
+
+Browsers allow a full installed app (own window, works with the server briefly out of reach) only on
+`https://` addresses. Until the installer sets up HTTPS on the LAN (M5), the home-screen icon opens the
+software in a browser tab; everything works the same. No patient data is kept on the phone either way.
+A store app (Play Store / App Store) can come later.
+
+## Function keys and Alt keys (added after the review, doctor's request)
+
+**F1 to F12.** Each user picks what each key does on *Z7 My function keys* (top bar: Keys, or Alt + Y);
+the choice is saved on the server, so it follows the user to any PC. The actions and the clinic defaults
+are in CORE "Function keys" (FNK-01..12). Defaults:
+
+| Key | Action |
+|---|---|
+| F1 | Book or change an appointment (opens booking with the selected patient filled in) |
+| F2 | New patient form |
+| F3 | New bill for the selected patient (and their visit) |
+| F4 | Add medicines / services to the bill (opens the "+ Add" list) |
+| F5 | Bill paid: take the whole amount, save the bill, open WhatsApp with the follow-up date message |
+| F6 | Queue · F7 Case paper of the selected patient · F8 Find a patient |
+| F9–F12 | Free (WhatsApp message, print, home, switch user can be put on them) |
+
+The *selected patient* is the one clicked or tabbed to in the queue or patient list, or the one whose page,
+case paper or bill is open; the name shows in the key line at the bottom of the screen. A key with an
+action stops the browser's own use of it (F5 no longer reloads); a key left blank keeps its usual use.
+
+**Follow-up message.** CORE "Message templates": MSG-01 (with date) and MSG-02 (no date). The date is the
+visit date plus the follow-up chosen in Advice (ADV-04, e.g. 2 weeks). Phase 1 is offline, so the server
+sends nothing: the key opens `wa.me` on that PC with the patient's number and the message typed in, and
+staff press Send. This needs WhatsApp (desktop app or web) and internet on that PC only. The text is also
+copied, so it can be pasted into SMS if there is no WhatsApp.
+
+**Alt keys.** Alt + the underlined letter in the top bar opens that screen (CORE "Alt keys", ALT-01..12):
+H Home, Q Queue, P Patients, A Appointments, B Billing, R Reports, S Settings, U Users, M Masters,
+L Activity log, K Backups, Y My function keys. D, E and F are left to the browser. On the case paper,
+Alt + 1 to 9 jumps to a section (the number shows beside it in the section list), and the GP case paper
+now has the section list too.
+
+## Screen rules, patient timeline, family linking (16 Dec)
+
+**Screen rules (Z2 Settings > Rules).** CORE "Screen rules" RUL-001..013. Each rule belongs to a screen code,
+section and field, and is switched On / Off or given a number. Every new feature gets a rule, and any extra
+input it asks for applies only when its rule is on.
+
+**Patient timeline.** Arrival is when the patient joins the queue. Each area (CORE "Patient areas" ARE-01..10)
+has a start and end; an area shows only when its module is switched on, so pharmacy, optical and HMS plug in
+by a masters row. Call in starts Doctor, Complete ends it, opening the bill starts Billing and saving it ends
+it; other areas are picked in "Now at" (queue and case paper). Reports: RPT-24 each area and the bottleneck,
+RPT-32 live waiting badge (amber / red after RUL-011 / RUL-012 minutes), RPT-33 per staff member, RPT-34 peak
+hours, RPT-35 expected wait at reception (RUL-013), RPT-36 total visit time (CSV).
+
+**Family linking.** A mobile number already on file is a family, not a duplicate: registration lists the
+patients on it and one click on a relation (Form list FRL-01..14, relation to the main member) attaches the
+new patient and copies the address. The patient page shows the family, main member first, with "check-up due"
+for members not seen in a year.
+
+## Approved backlog (16 Dec) and PR plan
+
+PR 7 holds everything above. The rest goes in later PRs, in this order. Every item gets an on/off rule (RUL).
+
+| PR | Items | Status |
+|---|---|---|
+| A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | Built |
+| B. Front desk | QR token slip, quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, large text / high contrast | To do |
+| C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit | To do |
+| D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area | To do |
+| E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients | To do |
+
+## Section toolbar, Undo, drafts, visit lock (PR A)
+
+Every case paper section and eye card has the same buttons (CORE "Section toolbar" STB-01..07). The keys work
+while the cursor is in that section:
+
+| Button | Sub-options | Keys | Rule |
+|---|---|---|---|
+| ⟲ Past visit | this patient's earlier visits with the section filled; Replace or Add | Ctrl+Shift+L | RUL-014 |
+| ⇆ Other patient | find the patient, pick a visit; Replace or Add (the look is logged) | Ctrl+Shift+O | RUL-015 |
+| ▤ Template | this section, or all sections the template fills; Replace or Add | Ctrl+Shift+T | RUL-016 |
+| ＋ Save as template | name it (e.g. the disease), tick the sections on screen, clinic or only me | Ctrl+Shift+S | RUL-016, RUL-017 |
+| ✎ Edit | a locked visit opens with a reason, kept in the activity log with each change | Ctrl+Shift+E | RUL-020 (hours, 0 = never) |
+| Print | the section print button, as before | | |
+| Undo | 10 seconds after a section save or a visit cancel | Ctrl+Shift+Z | RUL-018 |
+
+Copying or applying only fills the form; nothing is saved until Save. "Add" keeps what is there and fills the
+rest (repeat lines are added). Unsaved changes are kept on the PC while typing and offered back when the case
+paper is opened again (RUL-019). Templates live in table case_template and are retired, never deleted.

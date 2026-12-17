@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
-import { CancelRequest, PatientInput, RegisterPatientRequest, SECTION, dobFromAge, type PatientInput as PatientInputT } from '@avc/shared';
+import { CancelRequest, FamilyLinkRequest, PatientInput, RegisterPatientRequest, SECTION, dobFromAge, normalizeMobile, type PatientInput as PatientInputT } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { bill, patient, visit } from '../db/schema.js';
@@ -9,6 +9,25 @@ import { HttpError, actorOf, parse, requireAccess } from '../http.js';
 import { formatPatientNo, nextNumber, yy } from '../core/numbering.js';
 import { orgCode } from '../core/org.js';
 import { createVisit } from './visits.js';
+import { ruleValues } from './rules.js';
+import { attachToFamily, familyOf, leaveFamily, onSameMobile } from '../core/family.js';
+
+/**
+ * Screen rules for patient details (Settings > Rules): mobile needed (RUL-001), digits without the country
+ * code (RUL-002), country code (RUL-003). Numbers are kept without the country code.
+ */
+async function applyMobileRules(db: DbOrTx, values: ReturnType<typeof patientValues>) {
+  const rules = await ruleValues(db);
+  const digits = rules.num('RUL-002', 10);
+  const cc = rules.num('RUL-003', 91);
+  if (!values.mobile && rules.on('RUL-001')) throw new HttpError(400, 'Mobile number is needed (Settings > Rules RUL-001)');
+  for (const k of ['mobile', 'altMobile'] as const) {
+    const n = normalizeMobile(values[k], digits, cc);
+    if (!n.ok) throw new HttpError(400, k === 'altMobile' ? `Other mobile: ${n.error}` : n.error);
+    values[k] = n.local;
+  }
+  return rules;
+}
 
 function patientValues(p: PatientInputT) {
   return {
@@ -84,10 +103,13 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
 
   app.post('/api/patients', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req, reply) => {
     const body = parse(RegisterPatientRequest, req.body);
-    if (!body.consent) throw new HttpError(400, 'The general consent (CF-GEN-01) must be explained and signed before registration');
     const me = req.user!;
     const values = patientValues(body.patient);
-    if (!body.allowDuplicate) {
+    const rules = await applyMobileRules(ctx.db, values);
+    if (!body.consent && rules.on('RUL-005', true)) throw new HttpError(400, 'The general consent (CF-GEN-01) must be explained and signed before registration');
+    if (body.startVisit && rules.on('RUL-008') && !(body.startVisit.reasons?.length || body.startVisit.reason))
+      throw new HttpError(400, "Tick the reason for visit before adding to today's queue (Settings > Rules RUL-008)");
+    if (!body.allowDuplicate && rules.on('RUL-006', true)) {
       const dups = await findDuplicates(ctx.db, me.organisationId, values);
       if (dups.length) return reply.status(409).send({ error: 'This patient may already be registered', duplicates: dups });
     }
@@ -101,17 +123,20 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
           organisationId: me.organisationId,
           branchId: me.branchId,
           patientNo: formatPatientNo(await orgCode(tx, me.organisationId), year, n),
-          consentForm: 'CF-GEN-01',
-          consentAt: new Date(),
-          consentBy: me.id,
+          ...(body.consent ? { consentForm: 'CF-GEN-01', consentAt: new Date(), consentBy: me.id } : {}),
           createdBy: me.id,
           ...(values.occupation ? { occupationBy: me.id, occupationAt: new Date() } : {}),
         })
         .returning();
       await logActivity(tx, actorOf(req), { action: 'patient.create', entity: 'patient', entityId: p!.id, section: SECTION.registration, after: p });
+      if (body.family) {
+        await attachToFamily(tx, { organisationId: me.organisationId, patientId: p!.id, withPatientId: body.family.withPatientId, relation: body.family.relation, userId: me.id });
+        await logActivity(tx, actorOf(req), { action: 'patient.family', entity: 'patient', entityId: p!.id, section: SECTION.registration, after: body.family });
+      }
       let v = null;
       if (body.startVisit) v = await createVisit(tx, req, { patientId: p!.id, ...body.startVisit });
-      return { patient: p, visit: v };
+      const [saved] = await tx.select().from(patient).where(eq(patient.id, p!.id));
+      return { patient: saved, visit: v };
     });
   });
 
@@ -122,6 +147,7 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
       const [before] = await tx.select().from(patient).where(and(eq(patient.id, req.params.id), eq(patient.organisationId, me.organisationId)));
       if (!before) throw new HttpError(404, 'Patient not found');
       const values = patientValues(input);
+      await applyMobileRules(tx, values);
       // Keep the exact birth date if only the age box was re-sent unchanged.
       if (!input.dob && before.dob && before.dobEstimated && input.ageYears != null) values.dob = before.dob;
       const occ = values.occupation !== before.occupation ? { occupationBy: me.id, occupationAt: new Date() } : {};
@@ -129,6 +155,51 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
       await logActivity(tx, actorOf(req), { action: 'patient.update', entity: 'patient', entityId: before.id, section: SECTION.registration, before, after });
       return { patient: after };
     });
+  });
+
+  /** Family linking: patients already on this mobile number (a shared family number is not a duplicate). */
+  app.get<{ Querystring: { mobile?: string; except?: string } }>('/api/patients/same-mobile', { preHandler: requireAccess(SECTION.registration, 'view') }, async (req) => {
+    const rules = await ruleValues(ctx.db);
+    const n = normalizeMobile(req.query.mobile ?? '', rules.num('RUL-002', 10), rules.num('RUL-003', 91));
+    if (!n.ok || !n.local) return { patients: [] };
+    return { patients: await onSameMobile(ctx.db, req.user!.organisationId, n.local, req.query.except) };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/patients/:id/family', { preHandler: requireAccess(SECTION.registration, 'view') }, async (req) => ({
+    family: await familyOf(ctx.db, req.user!.organisationId, req.params.id),
+  }));
+
+  app.post<{ Params: { id: string } }>('/api/patients/:id/family', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req) => {
+    const body = parse(FamilyLinkRequest, req.body);
+    const me = req.user!;
+    return ctx.db.transaction(async (tx) => {
+      const [p] = await tx.select({ id: patient.id, familyId: patient.familyId }).from(patient).where(and(eq(patient.id, req.params.id), eq(patient.organisationId, me.organisationId)));
+      if (!p) throw new HttpError(404, 'Patient not found');
+      await attachToFamily(tx, { organisationId: me.organisationId, patientId: p.id, withPatientId: body.withPatientId, relation: body.relation, userId: me.id });
+      await logActivity(tx, actorOf(req), { action: 'patient.family', entity: 'patient', entityId: p.id, section: SECTION.registration, before: { familyId: p.familyId }, after: body });
+      return { family: await familyOf(tx, me.organisationId, p.id) };
+    });
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/patients/:id/family', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req) => {
+    const me = req.user!;
+    return ctx.db.transaction(async (tx) => {
+      await leaveFamily(tx, me.organisationId, req.params.id);
+      await logActivity(tx, actorOf(req), { action: 'patient.family.leave', entity: 'patient', entityId: req.params.id, section: SECTION.registration });
+      return { family: null };
+    });
+  });
+
+  /** Staff tick Verified once the patient got the WhatsApp confirmation (RUL-004); untick to undo. */
+  app.post<{ Params: { id: string }; Body: { verified?: boolean } }>('/api/patients/:id/mobile-verified', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req) => {
+    const me = req.user!;
+    const [p] = await ctx.db.select().from(patient).where(and(eq(patient.id, req.params.id), eq(patient.organisationId, me.organisationId)));
+    if (!p) throw new HttpError(404, 'Patient not found');
+    if (req.body?.verified !== false && !p.mobile) throw new HttpError(400, 'This patient has no mobile number');
+    const set = req.body?.verified === false ? { mobileVerifiedAt: null, mobileVerifiedBy: null, mobileVerifiedNumber: null } : { mobileVerifiedAt: new Date(), mobileVerifiedBy: me.id, mobileVerifiedNumber: p.mobile };
+    const [after] = await ctx.db.update(patient).set(set).where(eq(patient.id, p.id)).returning();
+    await logActivity(ctx.db, actorOf(req), { action: 'patient.mobile-verified', entity: 'patient', entityId: p.id, section: SECTION.registration, before: { at: p.mobileVerifiedAt, number: p.mobileVerifiedNumber }, after: set });
+    return { patient: after };
   });
 
   app.post<{ Params: { id: string } }>('/api/patients/:id/cancel', { preHandler: requireAccess(SECTION.registration, 'edit') }, async (req) => {

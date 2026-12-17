@@ -1,3 +1,5 @@
+import { AREA, touchArea } from '../core/timeline.js';
+import { ruleValues } from './rules.js';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { BILL_STATUS, CancelRequest, CreateBillRequest, DISCOUNT, PaymentRequest, SECTION } from '@avc/shared';
@@ -78,6 +80,8 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post('/api/bills', { preHandler: requireAccess(SECTION.billing, 'edit') }, async (req) => {
     const body = parse(CreateBillRequest, req.body);
     const me = req.user!;
+    if (body.discount && body.discount.value > 0 && !body.discount.reason?.trim() && (await ruleValues(ctx.db)).on('RUL-009', true))
+      throw new HttpError(400, 'Give a reason for the discount (Settings > Rules RUL-009)');
     return ctx.db.transaction(async (tx) => {
       const [p] = await tx.select().from(patient).where(and(eq(patient.id, body.patientId), eq(patient.organisationId, me.organisationId)));
       if (!p) throw new HttpError(404, 'Patient not found');
@@ -135,6 +139,8 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
           .set({ billId: b!.id })
           .where(and(eq(visitCharge.visitId, body.visitId), isNull(visitCharge.billId), inArray(visitCharge.serviceCode, codes)));
       }
+      // patient timeline: saving the bill ends the time at billing (started when the bill screen opened)
+      if (body.visitId) await touchArea(tx, { organisationId: me.organisationId, visitId: body.visitId, area: AREA.billing, userId: me.id });
       const detail = await billDetail(tx, b!.id, me.organisationId);
       await logActivity(tx, actorOf(req), { action: 'bill.create', entity: 'bill', entityId: b!.id, section: SECTION.billing, after: { bill: detail.bill, items: detail.items, payments: detail.payments } });
       return detail;

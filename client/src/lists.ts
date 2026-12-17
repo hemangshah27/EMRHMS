@@ -5,6 +5,8 @@ import { api } from './api';
 
 export type Opt = { code: string; label: string; field?: string; module?: string };
 
+export type FormOpt = { code: string; label: string; value: string };
+
 export type CoreLists = {
   referralTypes: Opt[];
   payerTypes: Opt[];
@@ -15,6 +17,13 @@ export type CoreLists = {
   paymentMethods: Opt[];
   discountTypes: Opt[];
   billStatuses: Opt[];
+  /** CORE "Form lists": value = what the record stores (M, A+, 10). */
+  sexes: FormOpt[];
+  bloodGroups: FormOpt[];
+  appointmentLengths: FormOpt[];
+  visitCancelReasons: FormOpt[];
+  billCancelReasons: FormOpt[];
+  familyRelations: FormOpt[];
   doctors: { id: string; name: string }[];
 };
 
@@ -63,4 +72,39 @@ export function seedLabels(opts: Opt[]) {
 
 export function labelOf(code: string | null | undefined) {
   return code ? labelCache.get(code) ?? code : '';
+}
+
+/** The doctor to fill in when nobody picked one: the clinic's only doctor, else nobody. */
+export function soleDoctor(lists: CoreLists | undefined): string {
+  return lists?.doctors.length === 1 ? lists.doctors[0]!.id : '';
+}
+
+export type ScreenRule = { code: string; screen: string; section: string; field: string; rule: string; kind: 'switch' | 'number'; defaultValue: boolean | number; value: boolean | number };
+
+/** Screen rules (CORE "Screen rules", Settings > Rules), with helpers that fall back to the default. */
+export function useRules() {
+  const q = useQuery({ queryKey: ['rules'], queryFn: () => api<{ rules: ScreenRule[] }>('/api/rules'), staleTime: 60_000 });
+  const map = new Map((q.data?.rules ?? []).map((r) => [r.code, r.value]));
+  return {
+    ...q,
+    on: (code: string, fallback = false) => {
+      const v = map.get(code);
+      return typeof v === 'boolean' ? v : fallback;
+    },
+    num: (code: string, fallback: number) => {
+      const v = map.get(code);
+      return typeof v === 'number' ? v : fallback;
+    },
+  };
+}
+
+export type Area = { code: string; key: string; name: string; module: string };
+
+/** Patient areas (CORE "Patient areas", ARE codes) of the modules switched on, with the waiting limits (RUL-011/012). */
+export function useAreas() {
+  return useQuery({
+    queryKey: ['areas'],
+    staleTime: 60_000,
+    queryFn: () => api<{ areas: Area[]; waitAmber: number; waitRed: number; expectedWait: boolean }>('/api/areas'),
+  });
 }

@@ -6,6 +6,8 @@ import { t } from '../i18n';
 import { labelOf, seedLabels, type Opt } from '../lists';
 import type { Obs, SectionRow, Val } from '../pages/Visit';
 import { SectionPrintButton, VisitIdContext, printState } from '../clinical/Prints';
+import { DraftBar, LockContext, SectionToolbar, mergeEntries, offerUndo, useDraft, type LoadMode, type ToolEntry } from '../clinical/SectionTools';
+import { useRules } from '../lists';
 
 export type Eye = 'RE' | 'LE';
 export const BOTH: Eye[] = ['RE', 'LE'];
@@ -76,19 +78,31 @@ export function useSectionState(visitId: string, key: string, saved: Obs[], onSa
     setMsg(null);
   };
   const problems = useMemo(() => eyeSectionProblems(entries), [entries]);
+  const lock = useContext(LockContext);
+  const rules = useRules();
+  const draft = useDraft(visitId, key, entries, dirty, (e) => setEntries(() => e));
   const save = async () => {
     setMsg(null);
     try {
       const payload = entries.filter((e) => e.values.length).map((e) => ({ entryId: e.entryId, values: e.values }));
-      await api(`/api/visits/${visitId}/sections/${key}`, { method: 'PUT', body: { entries: payload } });
+      const before = initial.filter((e) => e.values.length).map((e) => ({ entryId: e.entryId, values: e.values }));
+      const url = `/api/visits/${visitId}/sections/${key}`;
+      const reason = lock.reason ?? undefined;
+      await api(url, { method: 'PUT', body: { entries: payload, reason } });
       setDirty(false);
       setMsg({ ok: true, text: t('saved') });
+      draft.clear();
+      if (rules.on('RUL-018', true))
+        offerUndo('Saved.', async () => {
+          await api(url, { method: 'PUT', body: { entries: before, reason: reason ?? (lock.locked ? 'Undo' : undefined) } });
+          onSaved();
+        });
       onSaved();
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
     }
   };
-  return { entries, setEntries, dirty, msg, problems, save };
+  return { entries, setEntries, dirty, msg, problems, save, draft };
 }
 
 /** Frame of an eye card: title, "performed by" above the test area, the test, and Save. */
@@ -97,11 +111,14 @@ export function EyeCard(props: {
   def: EyeSectionDef;
   meta?: SectionRow;
   editable: boolean;
-  state: { dirty: boolean; msg: { ok: boolean; text: string } | null; problems: string[]; save: () => void };
+  state: { dirty: boolean; msg: { ok: boolean; text: string } | null; problems: string[]; save: () => void; entries?: Entry[]; setEntries?: (fn: (prev: Entry[]) => Entry[]) => void; draft?: Parameters<typeof DraftBar>[0]['draft'] };
   tools?: ReactNode;
   children: ReactNode;
 }) {
-  const { def, meta, editable, state } = props;
+  const { def, meta, state } = props;
+  const lock = useContext(LockContext);
+  // a locked visit opens for changes only after Edit with a reason (RUL-020)
+  const editable = props.editable && (!lock.locked || !!lock.reason);
   const visitId = useContext(VisitIdContext);
   const prints = useQuery({ queryKey: ['prints', visitId], enabled: !!visitId, queryFn: () => api<{ prints: Record<string, { lang: string; by: string; at: string; count: number }> }>(`/api/visits/${visitId}/prints`), refetchInterval: 20_000 });
   const mark = prints.data?.prints[def.key];
@@ -111,6 +128,17 @@ export function EyeCard(props: {
       <div className="eye-card-head">
         <h2>{def.title}</h2>
         <div className="row tight">
+          {state.entries && state.setEntries && (
+            <SectionToolbar
+              sectionKey={def.key}
+              title={def.title}
+              editable={editable}
+              get={() => state.entries!.map((e) => ({ values: e.values }))}
+              load={(incoming: ToolEntry[], mode: LoadMode) =>
+                state.setEntries!((cur) => (mode === 'replace' ? incoming.map((e) => ({ entryId: null, values: e.values })) : mergeEntries(cur, incoming, (values) => ({ entryId: null, values }))))
+              }
+            />
+          )}
           {props.tools}
           {visitId && meta && <SectionPrintButton visitId={visitId} what={def.key} mark={mark} changedAt={meta.updatedAt ?? meta.performedAt} />}
         </div>
@@ -126,7 +154,10 @@ export function EyeCard(props: {
         )}
         {!editable && <span className="tag">view only</span>}
       </div>
-      {props.children}
+      {editable && state.draft && <DraftBar draft={state.draft} />}
+      <fieldset className="plain" disabled={props.editable && !editable}>
+        {props.children}
+      </fieldset>
       {editable && (
         <div className="row save-row">
           <button className={state.dirty ? 'primary big-btn' : 'big-btn'} disabled={!state.dirty || state.problems.length > 0} onClick={state.save}>

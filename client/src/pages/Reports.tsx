@@ -5,6 +5,7 @@ import { api, fmtDate } from '../api';
 import { FlagActions, fmtDay, type Flag, type FlagKind } from '../clinical/Flags';
 import { canEdit } from '../App';
 import { t } from '../i18n';
+import { fmtMin } from '../clinical/Timeline';
 
 type Day = {
   date: string;
@@ -20,6 +21,7 @@ export function ReportsPage({ me }: { me: SessionUser }) {
   return (
     <>
       <DaySummary />
+      <TimelineReport />
       <RecallList me={me} />
       <OccupationReport />
     </>
@@ -322,6 +324,284 @@ function RecallList({ me }: { me: SessionUser }) {
         </table>
       )}
       {r.data && !r.data.rows.length && <p className="muted">No flagged patients for these filters.</p>}
+    </div>
+  );
+}
+
+type TL = {
+  from: string;
+  to: string;
+  summary: {
+    patients: number;
+    avgTotal: number | null;
+    avgWait: number | null;
+    avgChair: number | null;
+  };
+  areas: {
+    area: string;
+    name: string;
+    patients: number;
+    avgWait: number | null;
+    avgTime: number | null;
+    maxTime: number | null;
+  }[];
+  bottleneck: string | null;
+  staff: {
+    userId: string | null;
+    name: string;
+    area: string;
+    areaName: string;
+    patients: number;
+    avgTime: number | null;
+  }[];
+  peak: { byHour: number[]; byWeekday: number[]; grid: number[][] };
+  visits: {
+    visitId: string;
+    date: string;
+    patientNo: string;
+    name: string;
+    arrived: string;
+    finished: string | null;
+    totalMin: number | null;
+    waitMin: number | null;
+    chairMin: number;
+    areas: string[];
+  }[];
+};
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const hhmm = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '—';
+
+/**
+ * Patient timeline reports: RPT-24 time at each area and the bottleneck, RPT-33 per staff member, RPT-34 peak
+ * hours, RPT-36 total visit time. (RPT-32 waiting badge and RPT-35 expected wait are on the queue screen.)
+ */
+function TimelineReport() {
+  const today = new Date().toLocaleDateString('en-CA');
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [show, setShow] = useState<'areas' | 'staff' | 'peak' | 'visits'>('areas');
+  const r = useQuery({
+    queryKey: ['report-timeline', from, to],
+    queryFn: () => api<TL>(`/api/reports/timeline?from=${from}&to=${to || from}`),
+  });
+  const d = r.data;
+  const areaName = new Map((d?.areas ?? []).map((a) => [a.area, a.name]));
+  const hours = d ? d.peak.byHour.map((n, h) => ({ h, n })).filter((x) => x.n > 0 || (x.h >= 8 && x.h <= 20)) : [];
+  const maxHour = Math.max(1, ...hours.map((x) => x.n));
+  const maxCell = Math.max(1, ...(d?.peak.grid.flat() ?? [1]));
+  const exportCsv = () => {
+    const head = ['Date', 'Patient no', 'Name', 'Arrived', 'Finished', 'Total min', 'Waiting min', 'Time at areas min', 'Areas'];
+    const lines = [
+      head,
+      ...(d?.visits ?? []).map((v) => [
+        v.date,
+        v.patientNo,
+        v.name,
+        hhmm(v.arrived),
+        hhmm(v.finished),
+        v.totalMin,
+        v.waitMin,
+        v.chairMin,
+        v.areas.map((a) => areaName.get(a) ?? a).join(' > '),
+      ]),
+    ].map((l) => l.map(csvCell).join(','));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], {
+      type: 'text/csv;charset=utf-8',
+    });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `visit-times-${from}${to && to !== from ? `-to-${to}` : ''}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="card timeline-report">
+      <div className="row between wrap">
+        <h2>Patient time and waiting</h2>
+        <div className="row wrap">
+          <label>
+            From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label>
+            To <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </label>
+        </div>
+      </div>
+      {d && (
+        <>
+          <div className="tiles">
+            <div className="tile">
+              <span className="muted">Patients</span>
+              <strong>{d.summary.patients}</strong>
+            </div>
+            <div className="tile">
+              <span className="muted">Average visit (arrival to finish)</span>
+              <strong>{fmtMin(d.summary.avgTotal)}</strong>
+            </div>
+            <div className="tile">
+              <span className="muted">Average waiting</span>
+              <strong>{fmtMin(d.summary.avgWait)}</strong>
+            </div>
+            <div className="tile">
+              <span className="muted">Average time with staff</span>
+              <strong>{fmtMin(d.summary.avgChair)}</strong>
+            </div>
+          </div>
+          <div className="row wrap tabs-row" role="tablist">
+            {(
+              [
+                ['areas', 'RPT-24 Each area'],
+                ['staff', 'RPT-33 Each staff member'],
+                ['peak', 'RPT-34 Peak hours'],
+                ['visits', 'RPT-36 Each visit'],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={show === k} className={show === k ? 'primary' : ''} onClick={() => setShow(k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {show === 'areas' && (
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Area</th>
+                  <th>Patients</th>
+                  <th>Average wait before</th>
+                  <th>Average time there</th>
+                  <th>Longest</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.areas.map((a) => (
+                  <tr key={a.area} className={a.area === d.bottleneck ? 'bottleneck' : ''}>
+                    <td>
+                      {a.name} {a.area === d.bottleneck && <span className="wait-badge red">longest wait</span>}
+                    </td>
+                    <td>{a.patients}</td>
+                    <td>{fmtMin(a.avgWait)}</td>
+                    <td>{fmtMin(a.avgTime)}</td>
+                    <td>{fmtMin(a.maxTime)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {show === 'staff' && (
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Staff member</th>
+                  <th>Area</th>
+                  <th>Patients</th>
+                  <th>Average time per patient</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.staff.map((s) => (
+                  <tr key={`${s.userId}-${s.area}`}>
+                    <td>{s.name}</td>
+                    <td>{s.areaName}</td>
+                    <td>{s.patients}</td>
+                    <td>{fmtMin(s.avgTime)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {show === 'peak' && (
+            <div className="peak">
+              <h3>Patients arriving by hour</h3>
+              <div className="bars">
+                {hours.map((x) => (
+                  <div key={x.h} className="bar-col" title={`${x.n} patients ${x.h}:00 to ${x.h + 1}:00`}>
+                    <span className="bar" style={{ height: `${(x.n / maxHour) * 100}%` }} />
+                    <span className="small">{x.h}</span>
+                    <span className="small muted">{x.n || ''}</span>
+                  </div>
+                ))}
+              </div>
+              <h3>By weekday and hour</h3>
+              <table className="data heat">
+                <thead>
+                  <tr>
+                    <th />
+                    {hours.map((x) => (
+                      <th key={x.h}>{x.h}</th>
+                    ))}
+                    <th>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {WEEKDAYS.map((w, i) => (
+                    <tr key={w}>
+                      <th>{w}</th>
+                      {hours.map((x) => {
+                        const n = d.peak.grid[i]![x.h]!;
+                        return (
+                          <td
+                            key={x.h}
+                            style={{
+                              background: n ? `rgba(37, 99, 235, ${0.12 + (0.6 * n) / maxCell})` : undefined,
+                            }}
+                          >
+                            {n || ''}
+                          </td>
+                        );
+                      })}
+                      <td>
+                        <strong>{d.peak.byWeekday[i]}</strong>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {show === 'visits' && (
+            <>
+              <button onClick={exportCsv}>Download CSV</button>
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>Patient</th>
+                    <th>Arrived</th>
+                    <th>Finished</th>
+                    <th>Total</th>
+                    <th>Waiting</th>
+                    <th>With staff</th>
+                    <th>Areas</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.visits.map((v) => (
+                    <tr key={v.visitId}>
+                      <td>{v.date}</td>
+                      <td>
+                        {v.name} <span className="code">{v.patientNo}</span>
+                      </td>
+                      <td>{hhmm(v.arrived)}</td>
+                      <td>{hhmm(v.finished)}</td>
+                      <td>{fmtMin(v.totalMin)}</td>
+                      <td>{fmtMin(v.waitMin)}</td>
+                      <td>{fmtMin(v.chairMin)}</td>
+                      <td className="small">{v.areas.map((a) => areaName.get(a) ?? a).join(' › ')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {d.summary.patients === 0 && <p className="muted">No visits in these dates.</p>}
+        </>
+      )}
     </div>
   );
 }

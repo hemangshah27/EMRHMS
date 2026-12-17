@@ -57,6 +57,8 @@ export const RegisterPatientRequest = z.object({
     .nullable(),
   /** Save even though a patient with the same name and mobile exists. */
   allowDuplicate: z.boolean().default(false),
+  /** Attach to the family of a patient on the same mobile number (FRL relation to the main member). */
+  family: z.object({ withPatientId: z.string().uuid(), relation: z.string().regex(/^FRL-\d{2}$/) }).optional().nullable(),
 });
 export type RegisterPatientRequest = z.infer<typeof RegisterPatientRequest>;
 
@@ -102,6 +104,8 @@ export const SaveSectionRequest = z.object({
       }),
     )
     .max(200),
+  /** Why a locked visit is changed (Settings > Rules RUL-020). */
+  reason: z.string().trim().min(3, 'Give a reason').max(500).optional().nullable(),
 });
 export type SaveSectionRequest = z.infer<typeof SaveSectionRequest>;
 
@@ -200,3 +204,5 @@ export const FlagNoteRequest = z.object({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
 }).refine((v) => !!(v.outcome || v.note), { message: 'Pick what was done or write a remark' });
 export const ResolveFlagRequest = z.object({ resolution: z.string().trim().min(2, 'Write how it was resolved').max(1000) });
+
+export const FamilyLinkRequest = z.object({ withPatientId: z.string().uuid(), relation: z.string().regex(/^FRL-\d{2}$/) });

@@ -23,6 +23,8 @@ import { nextNumber, todayLocal } from '../core/numbering.js';
 import { soleDoctorId } from './lists.js';
 import { icd10 } from '../clinical/masters.js';
 import { assistForVisit } from '../clinical/assist.js';
+import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
+import { ruleValues } from './rules.js';
 
 const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
 
@@ -32,7 +34,7 @@ const WORKUP_FIELD = /^DW-\d{2}$/;
 const GRADE_FIELD = /^GR-\d{2}$/;
 
 /** A section that can be saved: a case paper section, an eye exam card or the workups (E-DW). */
-function findLayout(key: string) {
+export function findLayout(key: string) {
   if (key === 'E-DW') return { key, title: 'Diagnosis workups', access: SECTION.diagnosisRx, fields: { has: (f: string) => WORKUP_FIELD.test(f) }, eye: false };
   const cp = CASE_PAPER.find((s) => s.key === key);
   if (cp) {
@@ -83,6 +85,16 @@ export async function createVisit(
   return row!;
 }
 
+/**
+ * A visit is locked some hours after it was completed (Settings > Rules RUL-020, 0 = never). A locked visit
+ * can still be changed, but every change needs a reason, kept in the activity log.
+ */
+export async function lockInfo(db: DbOrTx, v: { completedAt: Date | null; status: string }) {
+  const hours = (await ruleValues(db)).num('RUL-020', 24);
+  const locked = hours > 0 && v.status === VISIT_STATUS.completed && !!v.completedAt && Date.now() - v.completedAt.getTime() > hours * 3600_000;
+  return { locked, lockHours: hours };
+}
+
 async function loadVisit(db: DbOrTx, id: string, orgId: string) {
   const [v] = await db.select().from(visit).where(and(eq(visit.id, id), eq(visit.organisationId, orgId)));
   if (!v) throw new HttpError(404, 'Visit not found');
@@ -97,13 +109,14 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const me = req.user!;
     const date = req.query.date ?? todayLocal();
     const rows = await ctx.db
-      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile }, doctorName: appUser.displayName })
+      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile, mobileVerifiedNumber: patient.mobileVerifiedNumber }, doctorName: appUser.displayName })
       .from(visit)
       .innerJoin(patient, eq(patient.id, visit.patientId))
       .leftJoin(appUser, eq(appUser.id, visit.doctorId))
       .where(and(eq(visit.branchId, me.branchId), eq(visit.visitDate, date)))
       .orderBy(asc(visit.queueNo));
-    return { date, visits: rows };
+    const t = await queueTimeline(ctx.db, rows.map((r) => r.visit.id));
+    return { date, visits: rows.map((r) => ({ ...r, timeline: t.get(r.visit.id) ?? { area: null, areaSince: null, waitingSince: null, done: [] } })) };
   });
 
   app.post('/api/visits', { preHandler: requireAny([SECTION.queue, SECTION.registration], 'edit') }, async (req) => {
@@ -134,6 +147,11 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
         })
         .where(eq(visit.id, before.id))
         .returning();
+      // patient timeline: Call in starts the time with the doctor; Complete or Cancel ends whatever is open
+      if (body.status === VISIT_STATUS.engaged && before.status !== VISIT_STATUS.engaged)
+        await moveToArea(tx, { organisationId: before.organisationId, visitId: before.id, area: AREA.doctor, userId: req.user!.id, at: now });
+      if (body.status === VISIT_STATUS.completed || body.status === VISIT_STATUS.cancelled || body.status === VISIT_STATUS.waiting)
+        await moveToArea(tx, { organisationId: before.organisationId, visitId: before.id, area: null, userId: req.user!.id, at: now });
       if (before.appointmentId) {
         const aps = { [VISIT_STATUS.engaged]: 'APS-03', [VISIT_STATUS.completed]: 'APS-04', [VISIT_STATUS.cancelled]: 'APS-05' }[body.status];
         if (aps) await tx.update(appointment).set({ status: aps }).where(eq(appointment.id, before.appointmentId));
@@ -162,7 +180,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
       .orderBy(asc(observation.section), asc(observation.position), asc(observation.performedAt));
     const [doctor] = v.doctorId ? await ctx.db.select({ name: appUser.displayName }).from(appUser).where(eq(appUser.id, v.doctorId)) : [];
     await logActivity(ctx.db, actorOf(req), { action: 'visit.view', entity: 'visit', entityId: v.id, section: SECTION.examination });
-    return { visit: v, patient: p, doctorName: doctor?.name ?? null, sections, observations: obs };
+    return { visit: v, patient: p, doctorName: doctor?.name ?? null, sections, observations: obs, ...(await lockInfo(ctx.db, v)) };
   });
 
   /**
@@ -189,6 +207,8 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     return ctx.db.transaction(async (tx) => {
       const v = await loadVisit(tx, req.params.id, me.organisationId);
       if (v.status === VISIT_STATUS.cancelled) throw new HttpError(409, 'This visit was cancelled');
+      const lock = await lockInfo(tx, v);
+      if (lock.locked && !body.reason) throw new HttpError(423, `This visit is locked (completed more than ${lock.lockHours} hours ago). Give a reason to change it.`);
       const existing = await tx
         .select()
         .from(observation)
@@ -246,7 +266,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
           entityId: v.id,
           section: layout.access,
           before: cancel.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit })),
-          after: toInsert.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit })),
+          after: toInsert.map((o) => ({ field: o.fieldCode, eye: o.eye, code: o.valueCode, num: o.valueNum, text: o.valueText, unit: o.unit, ...(lock.locked ? { reason: body.reason } : {}) })),
         });
       }
       return { added: toInsert.length, cancelled: cancel.length, kept: keep.size };
@@ -257,6 +277,7 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const { reason } = parse(CancelRequest, req.body);
     const v = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
     const [after] = await ctx.db.update(visit).set({ status: VISIT_STATUS.cancelled, cancelReason: reason }).where(eq(visit.id, v.id)).returning();
+    await moveToArea(ctx.db, { organisationId: v.organisationId, visitId: v.id, area: null, userId: req.user!.id });
     await logActivity(ctx.db, actorOf(req), { action: 'visit.cancel', entity: 'visit', entityId: v.id, section: SECTION.queue, before: { status: v.status }, after: { status: after!.status, reason } });
     return { visit: after };
   });

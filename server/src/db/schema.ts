@@ -49,6 +49,8 @@ export const appUser = pgTable('app_user', {
   passwordHash: text('password_hash').notNull(),
   /** en, hi or gu: language of the staff screens for this user. */
   language: text('language').notNull().default('en'),
+  /** This user's own F1 to F12 keys, { F1: 'appointment', ... }; null = the clinic defaults (CORE "Function keys"). */
+  functionKeys: jsonb('function_keys').$type<Record<string, string>>(),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -327,6 +329,13 @@ export const patient = pgTable(
     consentForm: text('consent_form'),
     consentAt: timestamp('consent_at', { withTimezone: true }),
     consentBy: uuid('consent_by'),
+    /** Mobile checked by a WhatsApp confirmation (screen rule RUL-004): when, by whom, and which number. */
+    mobileVerifiedAt: timestamp('mobile_verified_at', { withTimezone: true }),
+    mobileVerifiedBy: uuid('mobile_verified_by'),
+    mobileVerifiedNumber: text('mobile_verified_number'),
+    /** Family linking (Dec 2026): the family this patient belongs to, and the relation to its main member (FRL code). */
+    familyId: uuid('family_id'),
+    familyRelation: text('family_relation'),
     /** Language the patient prefers for prints: en, hi or gu. */
     printLanguage: text('print_language').notNull().default('en'),
     createdAt: createdAt(),
@@ -400,6 +409,56 @@ export const visit = pgTable(
     cancelReason: text('cancel_reason'),
   },
   (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
+);
+
+/**
+ * Case paper templates (Dec 2026): a fully or partly filled case paper (or chosen sections) saved under a name,
+ * e.g. for a disease, and applied to another patient. sections = { [section key]: [{ values }] } in the same
+ * shape as a section save. owner_id null = shared with the whole clinic.
+ */
+export const caseTemplate = pgTable('case_template', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  name: text('name').notNull(),
+  sections: jsonb('sections').notNull(),
+  ownerId: uuid('owner_id'),
+  useCount: integer('use_count').notNull().default(0),
+  createdAt: createdAt(),
+  createdBy: uuid('created_by'),
+  retiredAt: timestamp('retired_at', { withTimezone: true }),
+});
+
+/** A family (Dec 2026): patients who share a mobile number or are related. The main member's patient ID is the reference. */
+export const family = pgTable('family', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  headPatientId: uuid('head_patient_id').notNull(),
+  createdAt: createdAt(),
+  createdBy: uuid('created_by'),
+});
+
+/**
+ * Patient timeline (Dec 2026): where the patient is during a visit. One row per stay at an area (CORE
+ * "Patient areas", ARE codes): started and ended, with who did it. Arrival is visit.created_at; the time
+ * between arrival (or the end of the last area) and the start of the next is waiting time. New modules
+ * plug in by adding an area row to the masters; nothing here changes.
+ */
+export const visitArea = pgTable(
+  'visit_area',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    /** ARE item code */
+    area: text('area').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+    startedBy: uuid('started_by'),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    endedBy: uuid('ended_by'),
+  },
+  (t) => [index('visit_area_visit_idx').on(t.visitId, t.startedAt)],
 );
 
 /** Who filled each section of a visit, and when: the "performed by" line at the top of the section. */
