@@ -118,8 +118,14 @@ export function KeyLayer({ links, onSwitchUser }: { links: { to: string; label: 
         }
       }
     };
+    // the search box (Ctrl+K) and favourites run an action the same way as its key
+    const onAction = (e: Event) => void run(String((e as CustomEvent).detail));
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('avc-action', onAction);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('avc-action', onAction);
+    };
   }, []);
 
   const mapped = F_KEYS.filter((f) => keys.data?.keys[f]);

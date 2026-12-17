@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { EYE_SECTIONS, isRepeat, paiseToRupees, printHeading, printWord, type FieldUse, type LetterheadSettings, type PrintLang, type PrintWordOverrides, type SectionLayout } from '@avc/shared';
 import { api, fmtDate } from '../api';
-import { seedLabels, useCasePaperLists, useCoreLists, useLabels } from '../lists';
+import { seedLabels, useCasePaperLists, useCoreLists, useLabels, useRules } from '../lists';
 import type { BillDetail } from './Billing';
 import { ageSex, type Patient } from './Patients';
 import type { Obs, VisitDetail } from './Visit';
@@ -257,7 +257,7 @@ export function PrintVisitPage() {
       <Letterhead lh={lh.data?.letterhead} showDoctor />
       <h3 className="ptitle">{h('Case paper')}</h3>
       <PatientLine p={patient} extra={`Visit ${visit.visitDate} · #${visit.queueNo}${d.data!.doctorName ? ` · ${/^dr\b/i.test(d.data!.doctorName) ? '' : 'Dr '}${d.data!.doctorName}` : ''}`} />
-      {patient.allergies && <div className="pline error">{h('Allergies')}: {patient.allergies}</div>}
+      <PrintAlerts p={patient} allergyWord={h('Allergies')} />
       {lists.data!.layout.map((s) => {
         const obs = observations.filter((o) => o.section === s.key);
         const eyeBlock = s.key === 'HX' ? <EyeExamPrint key="eye" observations={observations} sections={sections} only={eyeOn} /> : null;
@@ -321,7 +321,7 @@ export function PrintRxPage() {
       <AutoPrint ready={ready} log={{ visitId: visit.id, what: 'rx', lang }} tools={<LangSwitch value={lang} onChange={setLang} />} />
       <Letterhead lh={lh.data?.letterhead} showDoctor />
       <PatientLine p={patient} extra={`${printHeading('Date', lang, words)} ${visit.visitDate}`} />
-      {patient.allergies && <div className="pline error">{printHeading('Allergies', lang, words)}: {patient.allergies}</div>}
+      <PrintAlerts p={patient} allergyWord={printHeading('Allergies', lang, words)} />
       <div className="rx">℞</div>
       {lists.data!.layout
         .filter((s) => keys.includes(s.key))
@@ -436,6 +436,24 @@ export function PrintBillPage() {
       )}
       {d.data!.createdByName && <div className="pby">Billed by {d.data!.createdByName}</div>}
       <Footer lh={lh.data?.letterhead} />
+    </div>
+  );
+}
+
+/** Allergies, and the high-risk note when the red banner is on (RUL-038), boxed in red at the top of a print. */
+export function PrintAlerts({ p, allergyWord }: { p: { allergies: string | null; riskNote?: string | null }; allergyWord: string }) {
+  const banner = useRules().on('RUL-038', true);
+  const risk = banner ? p.riskNote : null;
+  if (!p.allergies && !risk) return null;
+  return (
+    <div className={`pline error ${banner ? 'palert' : ''}`}>
+      {p.allergies && (
+        <>
+          {allergyWord}: {p.allergies}
+        </>
+      )}
+      {p.allergies && risk && ' · '}
+      {risk && <>High risk: {risk}</>}
     </div>
   );
 }

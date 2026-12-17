@@ -53,6 +53,8 @@ export const appUser = pgTable('app_user', {
   functionKeys: jsonb('function_keys').$type<Record<string, string>>(),
   /** Each user's own arrangement of the boxes on each screen (Dec 2026): { [screen code]: { cols: { w, boxes[] }[] } }. */
   layouts: jsonb('layouts').$type<Record<string, unknown>>(),
+  /** Starred screens and actions shown in the top bar (RUL-072): ['/queue', 'action:new-patient', ...]. */
+  favourites: jsonb('favourites').$type<string[]>(),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -327,6 +329,8 @@ export const patient = pgTable(
     occupationBy: uuid('occupation_by'),
     occupationAt: timestamp('occupation_at', { withTimezone: true }),
     allergies: text('allergies'),
+    /** High-risk note shown in the red banner with the allergies (RUL-038), e.g. on blood thinners, one-eyed. */
+    riskNote: text('risk_note'),
     /** General consent at registration (CF-GEN-01). */
     consentForm: text('consent_form'),
     consentAt: timestamp('consent_at', { withTimezone: true }),
@@ -736,3 +740,61 @@ export const visitCharge = pgTable(
   },
   (t) => [index('visit_charge_visit_idx').on(t.visitId)],
 );
+
+/** Staff notes on a patient (RUL-036): shown on the queue, case paper and bill until marked done. */
+export const patientNote = pgTable(
+  'patient_note',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    note: text('note').notNull(),
+    byId: uuid('by_id').notNull(),
+    byName: text('by_name').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    doneBy: uuid('done_by'),
+  },
+  (t) => [index('patient_note_patient_idx').on(t.patientId)],
+);
+
+/** Mobile number changes (RUL-037): field mobile or altMobile, the old and new number, who and when. */
+export const patientMobileChange = pgTable(
+  'patient_mobile_change',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    patientId: uuid('patient_id')
+      .notNull()
+      .references(() => patient.id),
+    field: text('field').notNull(),
+    oldValue: text('old_value'),
+    newValue: text('new_value'),
+    byId: uuid('by_id').notNull(),
+    byName: text('by_name').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('patient_mobile_change_patient_idx').on(t.patientId), index('patient_mobile_change_old_idx').on(t.oldValue)],
+);
+
+/** Report a problem (RUL-069): a picture of the screen, its code and the patient, for the admin to look at. */
+export const problemReport = pgTable('problem_report', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  byId: uuid('by_id').notNull(),
+  byName: text('by_name').notNull(),
+  pcName: text('pc_name'),
+  screen: text('screen'),
+  path: text('path').notNull(),
+  patientId: uuid('patient_id'),
+  visitId: uuid('visit_id'),
+  note: text('note').notNull(),
+  /** PNG data URL of the screen */
+  picture: text('picture'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  closedBy: uuid('closed_by'),
+  reply: text('reply'),
+});

@@ -8,7 +8,7 @@ import { DiagramPrint } from '../eye/Diagram';
 import { rxOf } from '../eye/Refraction';
 import { marksOf } from '../eye/Segment';
 import { kOf } from '../eye/Tests';
-import { AutoPrint, Footer, Letterhead, PageSize, PatientLine, SectionPrint, useVisitPrint } from './Print';
+import { AutoPrint, Footer, Letterhead, PageSize, PatientLine, PrintAlerts, SectionPrint, useVisitPrint } from './Print';
 import type { Obs, SectionRow } from './Visit';
 import { LangSwitch } from '../clinical/Prints';
 
@@ -374,7 +374,7 @@ export function PrintEyeRxPage() {
       <Letterhead lh={lh.data?.letterhead} showDoctor />
       <h3 className="ptitle">Eye prescription</h3>
       <PatientLine p={patient} extra={`${printHeading('Date', lang, words)} ${visit.visitDate}`} />
-      {patient.allergies && <div className="pline error">{printHeading('Allergies', lang, words)}: {patient.allergies}</div>}
+      <PrintAlerts p={patient} allergyWord={printHeading('Allergies', lang, words)} />
       <section className="psec">
         <VisionPrint obs={observations} />
         <IopPrint obs={observations} last />

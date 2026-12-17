@@ -15,7 +15,8 @@ import { AreaSelect, ExpectedWait, WaitBadge, type Timeline } from '../clinical/
 
 type Row = {
   visit: { id: string; queueNo: number; status: string; reason: string | null; reasons?: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
-  patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null; mobileVerifiedNumber?: string | null };
+  patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null; mobileVerifiedNumber?: string | null; allergies?: string | null; riskNote?: string | null };
+  notes?: string[];
   doctorName: string | null;
   timeline?: Timeline;
 };
@@ -39,6 +40,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
   const [cancelId, setCancelId] = useState<string | null>(null);
   const sel = useSelected();
   const rules = useRules();
+  const alertOn = rules.on('RUL-038', true);
   const q = useQuery({
     queryKey: ['queue', date],
     queryFn: () => api<{ date: string; visits: Row[] }>(`/api/queue${date ? `?date=${date}` : ''}`),
@@ -133,6 +135,16 @@ export function QueuePage({ me }: { me: SessionUser }) {
               <td className="big">{r.visit.queueNo}</td>
               <td className="who-cell">
                 <strong>{r.patient.name}</strong> <span className="muted">{ageSex(r.patient)}</span>
+                {alertOn && (r.patient.allergies || r.patient.riskNote) && (
+                  <span className="q-mark alert" title={[r.patient.allergies && `Allergy: ${r.patient.allergies}`, r.patient.riskNote && `High risk: ${r.patient.riskNote}`].filter(Boolean).join(' · ')}>
+                    ⚠
+                  </span>
+                )}
+                {!!r.notes?.length && (
+                  <span className="q-mark note" title={r.notes.join('\n')}>
+                    📝
+                  </span>
+                )}
                 <div className="code">{r.patient.patientNo}</div>
                 <MobileCheck compact patientId={r.patient.id} mobile={r.patient.mobile} verifiedNumber={r.patient.mobileVerifiedNumber} canEdit={canEdit(me, SECTION.registration)} />
               </td>

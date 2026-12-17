@@ -13,6 +13,7 @@ import { FamilyCard, FamilyReminder, type FamilyPick } from '../clinical/Family'
 import { MobileCheck, openFollowUpMessageRegister } from '../clinical/MobileCheck';
 import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
 import { FlagsLine, ReasonPicker, reasonText } from '../clinical/Flags';
+import { AlertBanner, MobileHistory, NotesCard, RevisitButton } from '../clinical/FrontDesk';
 
 export type Patient = {
   id: string;
@@ -37,6 +38,7 @@ export type Patient = {
   mobileVerifiedNumber?: string | null;
   mobileVerifiedAt?: string | null;
   allergies: string | null;
+  riskNote: string | null;
   printLanguage: 'en' | 'hi' | 'gu';
   consentAt: string | null;
   createdAt: string;
@@ -51,7 +53,7 @@ export function ageSex(p: { dob: string | null; sex: string }) {
  * searches as you type. Staff without registration access see the list only.
  */
 export function PatientsPage({ me }: { me: SessionUser }) {
-  const list = <PatientList />;
+  const list = <PatientList canQueue={canEdit(me, SECTION.queue)} />;
   if (!canEdit(me, SECTION.registration)) return list;
   return (
     <NewPatientPage
@@ -63,7 +65,7 @@ export function PatientsPage({ me }: { me: SessionUser }) {
   );
 }
 
-function PatientList() {
+function PatientList({ canQueue = false }: { canQueue?: boolean }) {
   const [q, setQ] = useState('');
   useKeyAction('find-patient', () => document.querySelector<HTMLInputElement>('input.patient-search')?.focus());
   const nav = useNavigate();
@@ -84,6 +86,7 @@ function PatientList() {
             <th>{t('mobile')}</th>
             <th>{t('city')}</th>
             <th>{t('oldId')}</th>
+            <th />
           </tr>
         </thead>
         <tbody>
@@ -97,6 +100,7 @@ function PatientList() {
               <td>{p.mobile}</td>
               <td>{p.city}</td>
               <td className="code">{p.oldId}</td>
+              <td>{canQueue && <RevisitButton patientId={p.id} small />}</td>
             </tr>
           ))}
         </tbody>
@@ -122,6 +126,7 @@ type Form = {
   payerType: string;
   occupation: string[];
   allergies: string;
+  riskNote: string;
   oldId: string;
   printLanguage: string;
 };
@@ -143,6 +148,7 @@ function toForm(p?: Patient): Form {
     payerType: p?.payerType ?? 'PAY-01',
     occupation: p?.occupation ? p.occupation.split(',') : [],
     allergies: p?.allergies ?? '',
+    riskNote: p?.riskNote ?? '',
     oldId: p?.oldId ?? '',
     printLanguage: p?.printLanguage ?? 'en',
   };
@@ -166,6 +172,7 @@ function toInput(f: Form) {
     payerType: n(f.payerType),
     occupation: f.occupation,
     allergies: n(f.allergies),
+    riskNote: n(f.riskNote),
     oldId: n(f.oldId),
     printLanguage: f.printLanguage,
   };
@@ -206,10 +213,12 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
         {t('name')} *
         <input required autoFocus={!window.matchMedia?.('(pointer: coarse)').matches} value={f.name} onChange={set('name')} />
       </label>
-      <label className="span2">
-        {t('nameLocal')}
-        <input value={f.nameLocal} onChange={set('nameLocal')} />
-      </label>
+      {rules.on('RUL-073', true) && (
+        <label className="span2">
+          {t('nameLocal')}
+          <input value={f.nameLocal} onChange={set('nameLocal')} lang="hi" placeholder="हिंदी / ગુજરાતી" />
+        </label>
+      )}
       <label>
         {t('sex')} *
         <select required value={f.sex} onChange={set('sex')}>
@@ -251,8 +260,9 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
         {t('address')}
         <input value={f.address} onChange={set('address')} />
       </label>
+      {rules.on('RUL-074', true) && (<>
       <label>
-        Referral
+        Who referred
         <select value={f.referralType} onChange={set('referralType')}>
           <option value="" />
           {lists.data?.referralTypes.map((o) => (
@@ -263,9 +273,10 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
         </select>
       </label>
       <label>
-        Referred by
+        Referred by (name)
         <input value={f.referredBy} onChange={set('referredBy')} />
       </label>
+      </>)}
       <label>
         Payer
         <select value={f.payerType} onChange={set('payerType')}>
@@ -291,6 +302,10 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
       <label className="span2">
         Allergies
         <input value={f.allergies} onChange={set('allergies')} />
+      </label>
+      <label className="span2">
+        High-risk note
+        <input value={f.riskNote} onChange={set('riskNote')} placeholder="e.g. on blood thinners, one-eyed, pacemaker" />
       </label>
       <label className="span2">
         {t('oldId')}
@@ -556,7 +571,8 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
                 </>
               )}
             </div>
-            {p.allergies && <div className="error">Allergies: {p.allergies}</div>}
+            <AlertBanner allergies={p.allergies} riskNote={p.riskNote} />
+            <MobileHistory patientId={p.id} />
             <MobileCheck patientId={p.id} mobile={p.mobile} verifiedNumber={p.mobileVerifiedNumber} canEdit={canEdit(me, SECTION.registration)} onChanged={() => void d.refetch()} />
             <div className="muted">
               Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
@@ -566,6 +582,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
           </div>
           <div className="row">
             <button onClick={() => nav(`/patients/${p.id}/history`)}>History and trends</button>
+            {canEdit(me, SECTION.queue) && d.data.visits.length > 0 && <RevisitButton patientId={p.id} />}
             {canEdit(me, SECTION.queue) && <button onClick={addToQueue}>{t('addToQueue')}</button>}
             {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${p.id}`)}>{t('newBill')}</button>}
             {canEdit(me, SECTION.registration) && !edit && <button onClick={() => setEdit(toForm(p))}>Edit</button>}
@@ -585,6 +602,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
         )}
       </div>
       <FamilyCard patientId={p.id} canEdit={canEdit(me, SECTION.registration)} />
+      <NotesCard patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.billing) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.diagnosisRx)} />
       <div className="grid">
         <div className="card">
           <h3>Visits</h3>
