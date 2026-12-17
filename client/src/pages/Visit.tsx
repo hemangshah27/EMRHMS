@@ -14,7 +14,7 @@ import { WorkupsCard } from '../clinical/Workups';
 import { ClinicalContext, GradePick } from '../clinical/GradePick';
 import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
 import { WheelInput, type ValueRange } from '../clinical/WheelInput';
-import { OrderedChips, byUse, useFrequent } from '../clinical/OrderedChips';
+import { OrderedChips, byUse, useFrequent, type TickTopic } from '../clinical/OrderedChips';
 import { changedByWheel } from '../wheel';
 import { ChargesCard } from '../clinical/Charges';
 import { SectionPrintButton, VisitIdContext, printState, usePrints } from '../clinical/Prints';
@@ -37,7 +37,7 @@ import { MedicineEditor } from '../clinical/Medicines';
 import type { RxProblem } from '@avc/shared';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
-const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string; modules?: string[]; firsts?: Record<string, { codes: string[]; specialty: string[] }> }>({ groups: [], ranges: {}, quick: [], canPin: false });
+const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string; modules?: string[]; firsts?: Record<string, { codes: string[]; specialty: string[] }>; topics?: TickTopic[] }>({ groups: [], ranges: {}, quick: [], canPin: false });
 
 export type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
 type Entry = { entryId: string | null; group: number | 'main'; values: Val[] };
@@ -179,7 +179,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   );
 
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [], allergies: patient.allergies };
-  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id, modules: lists.data.modules, firsts: lists.data.firsts };
+  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id, modules: lists.data.modules, firsts: lists.data.firsts, topics: lists.data.topics ?? [] };
   const panel = assist.data ? (
     <AssistPanel visitId={visit.id} patientId={visit.patientId} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
   ) : null;
@@ -918,7 +918,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
 
 /** A tick list of a field in the clinic's chosen order (most used first, or fixed by dragging). */
 function ManyChips({ use, opts, mine, eye, editable, put, eyeSel }: { use: FieldUse; opts: Opt[]; mine: Val[]; eye: string | null; editable: boolean; put: (v: Val[]) => void; eyeSel: React.ReactNode }) {
-  const { canArrange } = useContext(CaseLists);
+  const { canArrange, topics } = useContext(CaseLists);
   const used = useFrequent(use.field, 60, opts.length > 3);
   const on = new Set(mine.map((v) => v.code));
   return (
@@ -926,6 +926,7 @@ function ManyChips({ use, opts, mine, eye, editable, put, eyeSel }: { use: Field
       <OrderedChips
         field={use.field}
         items={byUse(opts, used.data?.options)}
+        topics={topics}
         complete
         canArrange={!!canArrange && editable && opts.length > 3}
         disabled={!editable}

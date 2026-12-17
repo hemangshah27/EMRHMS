@@ -76,10 +76,11 @@ const OCC_EDITORS = [SECTION.registration, SECTION.visionRefraction, SECTION.exa
 
 const PinRequest = z.object({ field: z.string().regex(/^[A-Z]+-\d{2}$/), code: z.string().regex(/^[A-Z]+-\d{2}-\d{3}$/), pin: z.boolean() });
 /** Order of a field's ready tick list ("bunch"): most used first (auto) or a fixed order set by dragging. */
-type BunchOrder = Record<string, { mode: 'used' | 'fixed'; codes: string[]; by?: string; at?: string }>;
+type BunchOrder = Record<string, { mode: 'used' | 'fixed' | 'az' | 'topic'; codes: string[]; by?: string; at?: string }>;
 const BunchOrderRequest = z.object({
   field: z.string().regex(/^[A-Z]+-\d{2}$/),
-  mode: z.enum(['used', 'fixed']),
+  /** most used first, fixed (dragged), A-Z, by topic (RUL-106) */
+  mode: z.enum(['used', 'fixed', 'az', 'topic']),
   codes: z.array(z.string().regex(/^[A-Z]+-\d{2}-\d{3}$/)).max(120),
 });
 /** Anyone who writes the case paper can arrange its tick lists, for the whole clinic. */

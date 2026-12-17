@@ -48,6 +48,8 @@ export type CasePaperLists = {
   /** Vital ranges by option code (CORE "Value ranges"). */
   /** Specialty defaults (CORE "Specialty defaults"): options shown first for the specialties switched on. */
   firsts?: Record<string, { codes: string[]; specialty: string[] }>;
+  /** Tick list topics (CORE "Tick list topics", RUL-106) */
+  topics?: { code: string; field: string; topic: string; options: string[] }[];
   ranges?: Record<string, { from: number; to: number; step: number; unit: string | null; usual: string | null; normal: number | null; name: string }[]>;
 };
 

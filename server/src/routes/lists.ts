@@ -83,6 +83,30 @@ async function formList(db: DbOrTx, listCode: string) {
 }
 
 /**
+ * Tick list topics (CORE "Tick list topics", TLT codes, user 17 Dec 2026): headings over a long tick list
+ * (advice, plan / referral, diet) when it is sorted by topic (RUL-106).
+ */
+export async function tickTopics(db: DbOrTx) {
+  const rows = await db
+    .select({ code: masterItem.code, data: masterItem.data })
+    .from(masterItem)
+    .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Tick list topics')))
+    .orderBy(asc(masterItem.rowNo));
+  return rows.map((r) => {
+    const d = r.data as Record<string, unknown>;
+    return {
+      code: r.code!,
+      field: String(d['Field code'] ?? ''),
+      topic: String(d['Topic'] ?? ''),
+      options: String(d['Option codes'] ?? '')
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean),
+    };
+  });
+}
+
+/**
  * Lists every signed-in user needs to fill a form. Options are limited to Active options of
  * the modules switched on here; retired options stay readable through /api/lists/labels.
  */
@@ -126,7 +150,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       for (const c of String(d['Shown first (option codes, in order)'] ?? '').split(/[,\s]+/)) if (/^[A-Z]+-\d+-\d+$/.test(c) && !f.codes.includes(c)) f.codes.push(c);
       f.specialty.push(String(d['Specialty'] ?? mod));
     }
-    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), ranges, firsts };
+    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), topics: await tickTopics(ctx.db), ranges, firsts };
   });
 
   /**

@@ -775,3 +775,8 @@ table.med-table [data-box="often"], table.med-table [data-box="dur"] { width: 5.
 table.med-table td:first-child { max-width: 16rem; }
 table.med-table select { max-width: 6.5rem; }
 table.med-table .pack-box select { max-width: none; }
+/* long tick lists: search, chosen line, topic headings (RUL-106) */
+.order-bar input.chip-search { width: 11rem; padding: 0.15rem 0.4rem; }
+.chosen-line { margin: 0.2rem 0 0.35rem; padding: 0.25rem 0.5rem; background: #eef6fa; border-radius: 5px; }
+.chip-topics { display: flex; flex-direction: column; gap: 0.35rem; }
+.chip-topic-title { font-size: 0.78rem; font-weight: 600; color: #0b6e99; text-transform: uppercase; letter-spacing: 0.02em; margin: 0.15rem 0 0.1rem; }
