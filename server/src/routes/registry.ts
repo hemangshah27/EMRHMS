@@ -13,18 +13,25 @@ import { appUser, masterItem, masterOption, observation, patient, visit } from '
 import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, parse, requireAccess, requireAny, requireLogin } from '../http.js';
 import { getSetting, putSetting } from './settings.js';
+import { enabledModules } from './lists.js';
 
 type Pins = Record<string, string[]>;
 type LocalItem = { code: string; label: string };
 
-/** Quick picks (CORE "Quick picks") with the clinic's pinned options as a last group. */
+/**
+ * Quick picks (CORE "Quick picks") with the clinic's pinned options as a last group. A group shows only when its
+ * Module (column added 17 Dec 2026; blank = CORE) is switched on, so a clinic without the eye module gets no
+ * "Eye history" group.
+ */
 export async function quickPicks(db: DbOrTx) {
+  const modules = new Set(await enabledModules(db));
   const rows = await db
     .select({ code: masterItem.code, data: masterItem.data })
     .from(masterItem)
     .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Quick picks')))
     .orderBy(asc(masterItem.rowNo));
-  const groups = rows.map((r) => {
+  const shown = rows.filter((r) => modules.has(String((r.data as Record<string, unknown>)['Module'] || 'CORE')));
+  const groups = shown.map((r) => {
     const d = r.data as Record<string, unknown>;
     return {
       code: r.code!,

@@ -31,6 +31,16 @@ describe('history quick picks', () => {
     expect(r.json().groups.find((x: { pinned: boolean }) => x.pinned).options).toEqual(['HX-02-054']);
     expect((await call(admin, 'POST', '/api/lists/quick-pin', { field: 'HX-02', code: 'HX-03-001', pin: true })).statusCode).toBe(400);
   });
+
+  it('shows the Eye history group only while the eye module is on', async () => {
+    const groups = async () => (await call(admin, 'GET', '/api/lists/quick')).json().groups.map((x: { group: string }) => x.group);
+    expect(await groups()).toContain('Eye history');
+    expect((await call(admin, 'PUT', '/api/masters/modules/OPH', { enabled: false })).statusCode).toBe(200);
+    expect(await groups()).not.toContain('Eye history');
+    expect(await groups()).toContain('Systemic');
+    await call(admin, 'PUT', '/api/masters/modules/OPH', { enabled: true });
+    expect(await groups()).toContain('Eye history');
+  });
 });
 
 describe('family history and family check-up advice', () => {
