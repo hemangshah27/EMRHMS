@@ -25,6 +25,7 @@ import { icd10 } from '../clinical/masters.js';
 import { assistForVisit } from '../clinical/assist.js';
 import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
 import { ruleValues } from './rules.js';
+import { openNotes } from './frontdesk.js';
 
 const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
 
@@ -109,14 +110,17 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     const me = req.user!;
     const date = req.query.date ?? todayLocal();
     const rows = await ctx.db
-      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile, mobileVerifiedNumber: patient.mobileVerifiedNumber }, doctorName: appUser.displayName })
+      .select({ visit, patient: { id: patient.id, patientNo: patient.patientNo, name: patient.name, sex: patient.sex, dob: patient.dob, mobile: patient.mobile, mobileVerifiedNumber: patient.mobileVerifiedNumber, allergies: patient.allergies, riskNote: patient.riskNote }, doctorName: appUser.displayName })
       .from(visit)
       .innerJoin(patient, eq(patient.id, visit.patientId))
       .leftJoin(appUser, eq(appUser.id, visit.doctorId))
       .where(and(eq(visit.branchId, me.branchId), eq(visit.visitDate, date)))
       .orderBy(asc(visit.queueNo));
     const t = await queueTimeline(ctx.db, rows.map((r) => r.visit.id));
-    return { date, visits: rows.map((r) => ({ ...r, timeline: t.get(r.visit.id) ?? { area: null, areaSince: null, waitingSince: null, done: [] } })) };
+    // staff notes (RUL-036): open notes per patient, shown as a 📝 mark on the row
+    const notes = (await ruleValues(ctx.db)).on('RUL-036', true) ? await openNotes(ctx.db, me.organisationId, [...new Set(rows.map((r) => r.patient.id))]) : [];
+    const notesOf = (pid: string) => notes.filter((n) => n.patientId === pid).map((n) => n.note);
+    return { date, visits: rows.map((r) => ({ ...r, notes: notesOf(r.patient.id), timeline: t.get(r.visit.id) ?? { area: null, areaSince: null, waitingSince: null, done: [] } })) };
   });
 
   app.post('/api/visits', { preHandler: requireAny([SECTION.queue, SECTION.registration], 'edit') }, async (req) => {

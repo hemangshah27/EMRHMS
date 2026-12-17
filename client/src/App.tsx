@@ -28,6 +28,7 @@ import { codeOf, screenOf } from './screens';
 import { AltLabel, KeyLayer, useKeys } from './KeyLayer';
 import { UndoToast } from './clinical/SectionTools';
 import { KeysPage } from './pages/Keys';
+import { CommandBar, FavouritesBar, ProblemButton, SearchButton } from './CommandBar';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
   const g = user?.grants.find((x) => x.section === section);
@@ -142,7 +143,10 @@ function Chrome({ user }: { user: SessionUser }) {
             </NavLink>
           ))}
         </nav>
+        <FavouritesBar links={links} />
         <span className="who">
+          <SearchButton />
+          <ProblemButton />
           {user.displayName}
           <NavLink to="/keys" className="link small" title={`My function keys${alt['Z7'] ? ` · Alt + ${alt['Z7']}` : ''}`}>
             <AltLabel label="Keys" letter={alt['Z7']} />
@@ -167,6 +171,7 @@ function Chrome({ user }: { user: SessionUser }) {
         </nav>
       )}
       <KeyLayer links={links} onSwitchUser={() => void signOut()} />
+      <CommandBar links={links} />
       <UndoToast />
       <main>
         <Routes>

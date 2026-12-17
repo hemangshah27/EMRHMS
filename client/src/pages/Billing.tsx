@@ -13,6 +13,7 @@ import { useVisitCharges } from '../clinical/Charges';
 import { CancelBox } from '../clinical/CancelBox';
 import { PatientFinder } from '../clinical/PatientFinder';
 import { AddSelect } from '../clinical/AddSelect';
+import { AlertBanner, NotesLine } from '../clinical/FrontDesk';
 
 type Service = { code: string; label: string; module: string; rate: number | null; active: boolean };
 export type BillDetail = {
@@ -194,6 +195,8 @@ export function NewBillPage() {
       <h2>
         {t('newBill')}: {p.data?.patient.name} <span className="code">{p.data?.patient.patientNo}</span>
       </h2>
+      {p.data && <AlertBanner allergies={p.data.patient.allergies} riskNote={p.data.patient.riskNote} compact />}
+      {patientId && <NotesLine patientId={patientId} canEdit />}
       {pending.length > 0 && (
         <p className="banner small">
           Added from the visit: {pending.map((c) => `${c.label}${c.qty > 1 ? ` × ${c.qty}` : ''} (marked by ${c.by})`).join(', ')}.
@@ -361,6 +364,7 @@ export function BillDetailPage({ me }: { me: SessionUser }) {
       <p>
         {patient.name} <span className="code">{patient.patientNo}</span> · {b.billDate} · by {d.data.createdByName}
       </p>
+      <NotesLine patientId={patient.id} canEdit />
       {b.cancelReason && <p className="error">Cancelled: {b.cancelReason}</p>}
       <table className="data">
         <tbody>
