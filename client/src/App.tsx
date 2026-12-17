@@ -16,6 +16,7 @@ import { QueuePage } from './pages/Queue';
 import { AppointmentsPage } from './pages/Appointments';
 import { VisitPage } from './pages/Visit';
 import { HistoryPage } from './pages/History';
+import { GrowthPage } from './pages/Growth';
 import { BillsPage, NewBillPage, BillDetailPage } from './pages/Billing';
 import { SettingsPage } from './pages/Settings';
 import { ReportsPage } from './pages/Reports';
@@ -175,6 +176,7 @@ function Chrome({ user }: { user: SessionUser }) {
           <Route path="/patients/new" element={<NewPatientPage />} />
           <Route path="/patients/:id" element={<PatientDetailPage me={user} />} />
           <Route path="/patients/:id/history" element={<HistoryPage />} />
+          <Route path="/patients/:id/growth" element={<GrowthPage />} />
           <Route path="/queue" element={<QueuePage me={user} />} />
           <Route path="/appointments" element={<AppointmentsPage me={user} />} />
           <Route path="/visits/:id" element={<VisitPage me={user} />} />

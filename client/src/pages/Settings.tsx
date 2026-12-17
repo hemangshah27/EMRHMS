@@ -1,4 +1,5 @@
 import { RulesCard } from '../clinical/RulesCard';
+import { VitalsSettingsCard } from '../clinical/Vitals';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PRINT_WORD_FIELDS, SECTION, printWord, type LetterheadSettings, type PrintWordOverrides, type SessionUser } from '@avc/shared';
@@ -58,6 +59,7 @@ export function SettingsPage({ me }: { me: SessionUser }) {
     <div>
       {msg && <p className="banner">{msg}</p>}
       <RulesCard editable={editable} />
+      <VitalsSettingsCard editable={editable} />
       <div className="card">
         <h2>Letterhead for prints</h2>
         <div className="form-grid">

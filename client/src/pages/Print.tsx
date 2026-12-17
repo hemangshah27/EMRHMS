@@ -122,8 +122,13 @@ function valueText(use: FieldUse, rows: Obs[], label: (c: string | null) => stri
   if (use.kind === 'grade') return mine.map((o) => label(o.valueCode)).join(', ');
   const eye = mine[0]?.eye ? ` (${mine[0].eye})` : '';
   switch (use.kind) {
-    case 'number-per-option':
-      return mine.map((o) => `${label(o.valueCode).replace(/\s*\([^)]*\)\s*$/, '')} ${o.valueNum ?? ''}${o.unit ? ` ${o.unit}` : ''}`).join(', ');
+    case 'number-per-option': {
+      // vitals: a reading starts with its time and where it was taken (VIS-09-025 / -026); picks print their words
+      const when = mine.filter((o) => o.valueCode === 'VIS-09-025' || o.valueCode === 'VIS-09-026').map((o) => o.valueText ?? '').filter(Boolean).join(', ');
+      const rest = mine.filter((o) => o.valueCode !== 'VIS-09-025' && o.valueCode !== 'VIS-09-026');
+      const body = rest.map((o) => `${label(o.valueCode).replace(/\s*\([^)]*\)\s*$/, '')} ${o.valueNum ?? o.valueText ?? ''}${o.valueNum != null && o.unit ? ` ${o.unit}` : ''}`).join(', ');
+      return when ? `${when}: ${body}` : body;
+    }
     case 'text-per-option':
       return mine.map((o) => `${label(o.valueCode)}: ${o.valueText ?? ''}`).join('; ');
     case 'number-unit':
