@@ -127,6 +127,13 @@
       "when": 1797620020000,
       "tag": "0017_patient_contact_payer",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797620030000,
+      "tag": "0018_medicine_standards",
+      "breakpoints": true
     }
   ]
 }

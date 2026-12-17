@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { EYE_SECTIONS, isRepeat, paiseToRupees, printHeading, printWord, type FieldUse, type LetterheadSettings, type PrintLang, type PrintWordOverrides, type SectionLayout } from '@avc/shared';
+import { EYE_SECTIONS, isRepeat, paiseToRupees, printHeading, printWord, translateDose, type FieldUse, type LetterheadSettings, type PrintLang, type PrintWordOverrides, type SectionLayout } from '@avc/shared';
 import { api, fmtDate } from '../api';
 import { seedLabels, useCasePaperLists, useCoreLists, useLabels, useRules } from '../lists';
 import type { BillDetail } from './Billing';
@@ -9,6 +9,7 @@ import { ageSex, type Patient } from './Patients';
 import type { Obs, VisitDetail } from './Visit';
 import { EyeExamPrint } from './PrintEye';
 import { LangSwitch, logPrint, usePrintWords } from '../clinical/Prints';
+import { medicinePrintRows, useMedicineCards, useMedicineSetup } from '../clinical/Medicines';
 import { useQueryClient } from '@tanstack/react-query';
 
 /**
@@ -143,6 +144,7 @@ export function SectionPrint({ layout, obs, fieldNames, label, lang = 'en', word
     <section className="psec">
       <h4>{h(layout.title)}</h4>
       {layout.items.map((item, n) => {
+        if (isRepeat(item) && item.display === 'medicines') return <MedicinesPrint key={n} obs={obs} lang={lang} words={words} label={L} h={h} />;
         if (isRepeat(item)) {
           const fields = new Set(item.parts.map((p) => p.field));
           const rows = entries.filter((e) => e.some((o) => fields.has(o.fieldCode)));
@@ -179,6 +181,41 @@ export function SectionPrint({ layout, obs, fieldNames, label, lang = 'en', word
         );
       })}
     </section>
+  );
+}
+
+/** Medicines on a print: name with its contents (RUL-104), how to use it in the patient's language, notes. */
+function MedicinesPrint({ obs, lang, words, label, h }: { obs: Obs[]; lang: PrintLang; words?: PrintWordOverrides; label: (c: string | null) => string; h: (t: string) => string }) {
+  const cards = useMedicineCards(obs.filter((o) => o.fieldCode === 'RX-01').map((o) => o.valueCode));
+  const setup = useMedicineSetup();
+  const showContents = useRules().on('RUL-104', true);
+  const byCode = Object.fromEntries((cards.data?.medicines ?? []).map((c) => [c.code, c]));
+  const rows = medicinePrintRows(obs, byCode, new Map((setup.data?.contents ?? []).map((c) => [c.code, c])));
+  if (!rows.length) return null;
+  return (
+    <table className="ptable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>{h('Medicine')}</th>
+          <th>{h('How to use')}</th>
+          <th>{h('Note')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r, i) => (
+          <tr key={i}>
+            <td>{i + 1}</td>
+            <td>
+              <b>{r.name}</b>
+              {showContents && r.contents && <div className="small">{r.contents}</div>}
+            </td>
+            <td>{lang === 'en' ? r.sentence : (translateDose(r.sentence, lang) ?? r.sentence)}</td>
+            <td>{r.notes.map((c) => label(c)).join(', ')}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

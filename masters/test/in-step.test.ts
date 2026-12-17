@@ -3,7 +3,7 @@
  * printable naming guide, the workbooks and the app never disagree.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ACCESS_SECTIONS } from '@avc/shared';
+import { ACCESS_SECTIONS, MEDICINE_FORMS, SHORT_FORMS } from '@avc/shared';
 import { buildMasterPack, DEFAULT_SOURCE_DIR, type MasterPack } from '../src/index.js';
 
 let pack: MasterPack;
@@ -28,5 +28,29 @@ describe('app and masters in step', () => {
     const eye = rowsOf('CORE', 'Case print sections').filter((r) => String(r.data['Section key']).startsWith('E-'));
     expect(eye.length).toBeGreaterThan(0);
     expect(eye.every((r) => r.data['Module'] === 'OPH' || r.data['Module'] === 'OPT')).toBe(true);
+  });
+
+  it('medicine forms: CORE "Medicine forms" behaves as the medicine line does (shared MEDICINE_FORMS)', () => {
+    const inMasters = rowsOf('CORE', 'Medicine forms').map((r) => ({
+      code: r.data['Form code'],
+      name: r.data['Form'],
+      site: r.data['Used in'],
+      unit: r.data['Unit (one)'] ? [r.data['Unit (one)'], r.data['Unit (several)']] : null,
+      step: Number(r.data['Wheel step']),
+      dose: Number(r.data['Usual dose']),
+      eye: r.data['Eye box'] === 'Yes',
+      food: r.data['Food box'] === 'Yes',
+      ready: String(r.data['Ready how often'] ?? '').split(',').map((x) => x.trim()).filter(Boolean),
+    }));
+    expect(inMasters).toEqual(MEDICINE_FORMS.map((f) => ({ ...f })));
+    const options = new Map(pack.options.filter((o) => o.fieldCode === 'RX-03').map((o) => [o.optionCode, o.label]));
+    for (const f of MEDICINE_FORMS) expect(options.get(f.code), f.code).toBe(f.name);
+  });
+
+  it('dose short forms: the words the How often box reads are the CORE "Dose short forms" words', () => {
+    const words = rowsOf('CORE', 'Dose short forms')
+      .filter((r) => r.data['Kind'] === 'Word')
+      .map((r) => ({ typed: String(r.data['Typed']).split(',').map((x) => x.trim()), meaning: r.data['Meaning'] }));
+    expect(words).toEqual(SHORT_FORMS.map((f) => ({ typed: f.typed, meaning: f.meaning })));
   });
 });

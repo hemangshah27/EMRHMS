@@ -33,6 +33,8 @@ import { AddSelect } from '../clinical/AddSelect';
 import { VisitArea } from '../clinical/Timeline';
 import { CaseToolsContext, DraftBar, LockBar, LockContext, SectionToolbar, entriesToObs, offerUndo, useCaseToolsBus, useDraft, type LoadMode, type ToolEntry } from '../clinical/SectionTools';
 import { useKeyAction, useSelectPatient } from '../keys';
+import { MedicineEditor } from '../clinical/Medicines';
+import type { RxProblem } from '@avc/shared';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
 const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string; modules?: string[]; firsts?: Record<string, { codes: string[]; specialty: string[] }> }>({ groups: [], ranges: {}, quick: [], canPin: false });
@@ -176,7 +178,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
     </nav>
   );
 
-  const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
+  const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [], allergies: patient.allergies };
   const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id, modules: lists.data.modules, firsts: lists.data.firsts };
   const panel = assist.data ? (
     <AssistPanel visitId={visit.id} patientId={visit.patientId} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
@@ -333,6 +335,9 @@ function SectionEditor(props: {
   const [entries, setEntries] = useState<Entry[]>(initial);
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState('');
+  // medicines: checks across the prescription (RUL-098 .. RUL-102) asked before saving
+  const guard = useRef<null | (() => RxProblem[])>(null);
+  const [warned, setWarned] = useState<RxProblem[] | null>(null);
   useEffect(() => {
     setEntries(initial);
     setDirty(false);
@@ -346,8 +351,13 @@ function SectionEditor(props: {
   const mainIdx = entries.findIndex((e) => e.group === 'main');
 
   const draft = useDraft(props.visitId, layout.key, entries, dirty, (e) => (setEntries(e), setDirty(true)));
-  const save = async () => {
+  const save = async (anyway = false) => {
     setMsg('');
+    const problems = guard.current?.() ?? [];
+    if (problems.some((p) => p.level === 'stop')) return setMsg('Please fix the lines marked ✋ first.');
+    const warns = problems.filter((p) => p.level === 'warn');
+    if (warns.length && !anyway) return setWarned(warns);
+    setWarned(null);
     try {
       const payload = entries.filter((e) => e.values.length).map((e) => ({ entryId: e.entryId, values: e.values }));
       const before = initial.filter((e) => e.values.length).map((e) => ({ entryId: e.entryId, values: e.values }));
@@ -414,6 +424,19 @@ function SectionEditor(props: {
               onRemove={(i) => (setEntries(entries.filter((_, j) => j !== i)), setDirty(true))}
             />
           </div>
+        ) : isRepeat(item) && item.display === 'medicines' && rules.on('RUL-095', true) ? (
+          <MedicineEditor
+            key={n}
+            title={item.title}
+            rows={entries.map((e, i) => ({ e, i })).filter((x) => x.e.group === n)}
+            notes={opts('RX-07')}
+            editable={editable}
+            guard={guard}
+            onChange={update}
+            onAdd={(values) => (setEntries((all) => [...all, { entryId: null, group: n, values }]), setDirty(true))}
+            onRemove={(i) => (setEntries((all) => all.filter((_, j) => j !== i)), setDirty(true))}
+            bunch={item.bunch ? (add, remove) => <Bunch group={item} rows={entries.map((e, i) => ({ e, i })).filter((x) => x.e.group === n)} onAdd={add} onRemove={remove} /> : undefined}
+          />
         ) : isRepeat(item) ? (
           <RepeatEditor
             key={n}
@@ -435,10 +458,28 @@ function SectionEditor(props: {
       )}
       {editable && (
         <div className="row">
-          <button className={dirty ? 'primary' : ''} disabled={!dirty} onClick={save}>
+          <button className={dirty ? 'primary' : ''} disabled={!dirty} onClick={() => void save()}>
             {t('save')} {layout.title.toLowerCase()}
           </button>
           {msg && <span className="muted">{msg}</span>}
+        </div>
+      )}
+      {editable && warned && (
+        <div className="warn-box">
+          <b>Please check before saving:</b>
+          <ul>
+            {warned.map((w, k) => (
+              <li key={k}>
+                Line {w.line + 1}: {w.text}
+              </li>
+            ))}
+          </ul>
+          <span className="row tight" style={{ margin: 0 }}>
+            <button className="primary" autoFocus onClick={() => void save(true)}>
+              Save anyway
+            </button>
+            <button onClick={() => setWarned(null)}>Go back and change</button>
+          </span>
         </div>
       )}
     </div>

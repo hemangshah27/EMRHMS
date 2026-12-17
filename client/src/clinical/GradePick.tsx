@@ -4,7 +4,7 @@ import { labelOf } from '../lists';
 import type { Val } from '../pages/Visit';
 import type { ScaleDef, WorkupDef } from './hooks';
 
-export const ClinicalContext = createContext<{ age: number | null; scales: ScaleDef[]; workups: WorkupDef[] }>({ age: null, scales: [], workups: [] });
+export const ClinicalContext = createContext<{ age: number | null; scales: ScaleDef[]; workups: WorkupDef[]; allergies?: string | null }>({ age: null, scales: [], workups: [] });
 
 /**
  * Grade on a diagnosis line (GR scales, M3). The scales offered are those of the diagnosis's
