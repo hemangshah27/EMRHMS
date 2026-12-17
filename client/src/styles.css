@@ -647,3 +647,17 @@ main { max-width: none; }
 .board.arranging .box-frame > .box-body { pointer-events: none; opacity: 0.75; max-height: 220px; overflow: hidden; }
 .board .box-body > .card, .board .box-body > .stack > .card { margin-top: 0; }
 @media (max-width: 1000px) { .board { grid-template-columns: 1fr !important; } .board-bar { display: none; } }
+
+/* case paper header in one or two lines (user 17 Dec): name, visit and buttons on one line; reason, occupation,
+   flags and last visit side by side under it */
+.visit-head { padding: 0.45rem 0.9rem; }
+.visit-head > .row { gap: 0.4rem 1rem; align-items: center; margin: 0; }
+.visit-head .vh-id { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.4rem; font-size: 0.9rem; }
+.visit-head .vh-id h2 { margin: 0; font-size: 1.15rem; }
+.visit-head .vh-id select { padding: 0.1rem 0.3rem; font-size: 0.85rem; }
+.visit-head > .row > .row { gap: 0.3rem; margin: 0; }
+.visit-head > .row > .row button { padding: 0.2rem 0.6rem; font-size: 0.85rem; min-height: 0; }
+.visit-head .head-lines { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 1.4rem; margin-top: 0.3rem; font-size: 0.85rem; }
+.visit-head .head-lines > * { margin: 0 !important; padding: 0 !important; flex: 0 1 auto; min-width: 0; }
+.visit-head .head-lines .print-mark, .visit-head .head-lines .flag-chip { font-size: 0.8rem; }
+.visit-head .lock-bar, .visit-head .error { margin: 0.2rem 0; }
