@@ -143,7 +143,12 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
     const ordered = f.workupTicks.filter((t) => /-I\d+$/.test(t.item)).map((t) => items.get(t.item) ?? t.item);
     if (ordered.length) pending.push(`Tests ordered ${last.v.visitDate}: ${[...new Set(ordered)].join(', ')}`);
     const fu = f.followUp ? FOLLOW_UP_DAYS[f.followUp] : undefined;
-    if (fu) {
+    // the follow-up box (RUL-107) gives an exact date (and time): it wins over the ADV-04 interval
+    const box = last.v.followUpDate;
+    if (box) {
+      const t = last.v.followUpTime;
+      pending.push(`Follow-up on ${box}${t ? ` at ${t}` : ''}${!asOf && box < opts.today ? ' (overdue)' : ''}`);
+    } else if (fu) {
       const due = new Date(Date.parse(last.v.visitDate) + fu * 86400000).toISOString().slice(0, 10);
       pending.push(`Follow-up ${lab(f.followUp)} from ${last.v.visitDate}: due ${due}${!asOf && due < opts.today ? ' (overdue)' : ''}`);
     }

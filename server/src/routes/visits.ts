@@ -25,6 +25,7 @@ import { icd10 } from '../clinical/masters.js';
 import { assistForVisit } from '../clinical/assist.js';
 import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
 import { ruleValues } from './rules.js';
+import { hasFollowUp } from './followup.js';
 import { openNotes } from './frontdesk.js';
 import { duesOf } from './money.js';
 
@@ -139,6 +140,12 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
       // forced checks (FC-01, SA-31, SA-57 ...): the doctor confirms or dismisses each before closing
       const a = await assistForVisit(ctx.db, req.params.id, req.user!.organisationId);
       if (a.blockers.close.length) throw new HttpError(409, 'Before closing this visit, confirm or dismiss these checks', a.blockers.close.map((m) => ({ path: 'Clinical assist', message: m })));
+      // government rule (RUL-109): always give a follow-up (a date, or None / SOS with a reason)
+      const rv = await ruleValues(ctx.db);
+      if (rv.on('RUL-107', true) && rv.on('RUL-109', false)) {
+        const cur = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
+        if (!(await hasFollowUp(ctx.db, cur))) throw new HttpError(409, 'Fix the follow-up before closing this visit (F9 or the Follow-up button)');
+      }
     }
     return ctx.db.transaction(async (tx) => {
       const before = await loadVisit(tx, req.params.id, req.user!.organisationId);

@@ -34,6 +34,8 @@ export const PatientInput = z
     /** Country of each number (CORE "Country codes" CCD-xx, RUL-087); empty = the clinic's default country. */
     mobileCc: code.optional().nullable(),
     altMobileCc: code.optional().nullable(),
+    /** For the visit papers by email (follow-up box). */
+    email: z.union([z.literal(''), z.string().trim().email('Check the email address').max(200)]).optional().nullable(),
     address: optText(500),
     city: optText(100),
     bloodGroup: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']).optional().nullable(),

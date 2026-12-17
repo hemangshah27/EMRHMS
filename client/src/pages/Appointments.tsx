@@ -9,6 +9,7 @@ import { canEdit } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
 import { PatientFinder } from '../clinical/PatientFinder';
+import { openFollowUpMessage } from '../keys';
 
 type Row = {
   appointment: { id: string; patientId: string | null; name: string | null; mobile: string | null; startAt: string; minutes: number; status: string; reason: string | null; note: string | null; visitId: string | null };
@@ -193,6 +194,108 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           </label>
           <button className="primary">{t('book')}</button>
         </form>
+      )}
+      <FollowUpCalendar />
+    </div>
+  );
+}
+
+type FuItem = { visitId: string; visitDate: string; date: string; time: string | null; note: string | null; state: 'came' | 'booked' | 'missed' | 'due'; patient: { id: string; name: string; patientNo: string; mobile: string | null; email: string | null } };
+const FU_STATE: Record<FuItem['state'], string> = { came: 'Came', booked: 'Booked', missed: 'Missed', due: 'Due' };
+
+/**
+ * Follow-up calendar (RUL-115): every follow-up fixed in the follow-up box, by month, years ahead too, with the
+ * contact and a WhatsApp / email button. Came = a visit on or after 7 days before the date.
+ */
+export function FollowUpCalendar() {
+  const rules = useRules();
+  const nav = useNavigate();
+  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const on = rules.on('RUL-115', true);
+  const q = useQuery({ queryKey: ['follow-ups', month], enabled: on, queryFn: () => api<{ month: string; items: FuItem[] }>(`/api/follow-ups?month=${month}`) });
+  if (!on) return null;
+  const shift = (n: number) => {
+    const [y, m] = month.split('-').map(Number);
+    const d = new Date(y!, m! - 1 + n, 1);
+    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+  const items = q.data?.items ?? [];
+  const count = (st: FuItem['state']) => items.filter((i) => i.state === st).length;
+  const title = new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  return (
+    <div className="card fu-cal">
+      <div className="row between wrap">
+        <h3>Follow-ups · {title}</h3>
+        <div className="row">
+          <button onClick={() => shift(-1)} title="Month before">◀</button>
+          <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          <button onClick={() => shift(1)} title="Next month">▶</button>
+          <button onClick={() => shift(12)} title="Same month next year">+1 year</button>
+        </div>
+      </div>
+      <p className="muted small">
+        {items.length} follow-ups · {count('due')} due · {count('booked')} booked · {count('came')} came · {count('missed')} missed
+      </p>
+      {items.length > 0 && (
+        <table className="data small">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Patient</th>
+              <th>Mobile / email</th>
+              <th>Note</th>
+              <th>From visit</th>
+              <th>State</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.visitId}>
+                <td>
+                  {new Date(`${i.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+                  {i.time && ` ${i.time}`}
+                </td>
+                <td>
+                  <a href={`/patients/${i.patient.id}`} onClick={(e) => (e.preventDefault(), nav(`/patients/${i.patient.id}`))}>
+                    {i.patient.name}
+                  </a>{' '}
+                  <span className="code">{i.patient.patientNo}</span>
+                </td>
+                <td>
+                  {i.patient.mobile ?? '—'}
+                  {i.patient.email && <> · {i.patient.email}</>}
+                </td>
+                <td>{i.note}</td>
+                <td>
+                  <a href={`/visits/${i.visitId}`} onClick={(e) => (e.preventDefault(), nav(`/visits/${i.visitId}`))}>
+                    {i.visitDate}
+                  </a>
+                </td>
+                <td>
+                  <span className={`tag fu-${i.state}`}>{FU_STATE[i.state]}</span>
+                </td>
+                <td className="row">
+                  {i.patient.mobile && (
+                    <button className="small" onClick={() => void openFollowUpMessage(i.patient.id, i.visitId)} title="WhatsApp reminder with the date">
+                      WhatsApp
+                    </button>
+                  )}
+                  {i.patient.email && (
+                    <a className="button small" href={`mailto:${encodeURIComponent(i.patient.email)}?subject=${encodeURIComponent('Your follow-up visit')}&body=${encodeURIComponent(`Namaste ${i.patient.name}, your follow-up visit is due on ${i.date}${i.time ? ` at ${i.time}` : ''}. ${i.note ?? ''}`)}`}>
+                      Email
+                    </a>
+                  )}
+                  {i.state !== 'came' && (
+                    <button className="small" onClick={() => nav(`/appointments?patient=${i.patient.id}`)} title="Book this patient">
+                      Book
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );

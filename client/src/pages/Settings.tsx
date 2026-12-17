@@ -131,6 +131,7 @@ export function SettingsPage({ me }: { me: SessionUser }) {
       </div>
       <PackagesCard editable={editable} services={r} />
       <PrintWordsCard editable={editable || canEdit(me, SECTION.diagnosisRx)} />
+      <EmailCard editable={editable} />
     </div>
   );
 }
@@ -211,6 +212,95 @@ function PrintWordsCard({ editable }: { editable: boolean }) {
           {msg && <span className="muted">{msg}</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+type EmailAccount = { host: string; port: number; secure: boolean; user: string; from: string; fromName?: string; hasPassword?: boolean };
+
+/**
+ * Settings > Email (follow-up box, RUL-113): the clinic mail account the software sends visit papers from.
+ * Gmail: smtp.gmail.com, port 465, TLS on, and an app password (Google account > Security > App passwords).
+ * The password is kept on the clinic server and never shown again.
+ */
+function EmailCard({ editable }: { editable: boolean }) {
+  const rules = useRules();
+  const q = useQuery({ queryKey: ['email-settings'], queryFn: () => api<{ email: EmailAccount | null }>('/api/settings/email') });
+  const [f, setF] = useState<EmailAccount & { password: string }>({ host: '', port: 465, secure: true, user: '', from: '', fromName: '', password: '' });
+  const [test, setTest] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (q.data?.email) setF((x) => ({ ...x, ...q.data!.email!, password: '' }));
+  }, [q.data]);
+  const save = async () => {
+    setMsg('');
+    try {
+      await api('/api/settings/email', { method: 'PUT', body: { host: f.host, port: Number(f.port), secure: f.secure, user: f.user, password: f.password || undefined, from: f.from, fromName: f.fromName || undefined } });
+      setMsg('Saved.');
+      void q.refetch();
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  const sendTest = async () => {
+    setMsg('Sending a test email…');
+    try {
+      await api('/api/settings/email/test', { body: { to: test } });
+      setMsg(`Test email sent to ${test}.`);
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  return (
+    <div className="card">
+      <h2>Email (clinic mail account)</h2>
+      <p className="muted small">
+        {rules.on('RUL-113', false)
+          ? 'Visit papers are emailed from this account (RUL-113 on). Needs internet on the clinic server.'
+          : 'Now: the PDF is saved and the mail app opens (RUL-113 off). Fill this in and switch RUL-113 on to send from the software.'}{' '}
+        Gmail: smtp.gmail.com, port 465, TLS on, and an app password.
+      </p>
+      <div className="form-grid">
+        <label>
+          Mail server
+          <input value={f.host} disabled={!editable} onChange={(e) => setF({ ...f, host: e.target.value })} placeholder="smtp.gmail.com" />
+        </label>
+        <label>
+          Port
+          <input className="num" value={f.port} disabled={!editable} onChange={(e) => setF({ ...f, port: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+        </label>
+        <label className="tick">
+          <input type="checkbox" checked={f.secure} disabled={!editable} onChange={(e) => setF({ ...f, secure: e.target.checked })} /> TLS from the start (port 465)
+        </label>
+        <label>
+          User name
+          <input value={f.user} disabled={!editable} onChange={(e) => setF({ ...f, user: e.target.value })} autoComplete="off" />
+        </label>
+        <label>
+          Password {q.data?.email?.hasPassword && <span className="muted small">(saved; leave empty to keep)</span>}
+          <input type="password" value={f.password} disabled={!editable} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" />
+        </label>
+        <label>
+          From address
+          <input type="email" value={f.from} disabled={!editable} onChange={(e) => setF({ ...f, from: e.target.value })} />
+        </label>
+        <label>
+          From name
+          <input value={f.fromName ?? ''} disabled={!editable} onChange={(e) => setF({ ...f, fromName: e.target.value })} placeholder="Clinic name" />
+        </label>
+      </div>
+      {editable && (
+        <div className="row wrap">
+          <button className="primary" onClick={() => void save()}>
+            Save
+          </button>
+          <input type="email" placeholder="send a test to…" value={test} onChange={(e) => setTest(e.target.value)} />
+          <button onClick={() => void sendTest()} disabled={!test}>
+            Send test
+          </button>
+        </div>
+      )}
+      {msg && <p className="muted">{msg}</p>}
     </div>
   );
 }

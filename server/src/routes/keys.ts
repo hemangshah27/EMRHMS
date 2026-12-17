@@ -154,7 +154,10 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           followUp = { code: o.code, label: opt?.label ?? o.code };
         }
       }
-      const due = v && followUp ? followUpDate(v.visitDate, followUp.label) : null;
+      // the follow-up box (RUL-107) gives an exact date, time and note; else the case paper's ADV-04 interval
+      const due = v?.followUpAt ? v.followUpDate : v && followUp ? followUpDate(v.visitDate, followUp.label) : null;
+      const time = v?.followUpAt && due ? (v.followUpTime ?? '') : '';
+      const fuNote = v?.followUpAt ? (v.followUpNote ?? '') : '';
       const templates = await ctx.db
         .select({ code: masterItem.code, data: masterItem.data })
         .from(masterItem)
@@ -168,10 +171,15 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           .replace(/\{clinic\}/g, lh?.clinicName || o?.name || '')
           .replace(/\{date\}/g, due ? fmtDay(due) : '')
           .replace(/\{phone\}/g, lh?.phone || 'the clinic')
-          .replace(/\{doctor\}/g, lh?.doctorName || '');
-      // registration check (RUL-004) or follow-up
-      const template = req.query.kind === 'register' ? 'MSG-03' : due ? 'MSG-01' : 'MSG-02';
-      const text = fill(tpl(template)).replace(/\{patientNo\}/g, p.patientNo);
+          .replace(/\{doctor\}/g, lh?.doctorName || '')
+          .replace(/\{time\}/g, time)
+          .replace(/\{note\}/g, fuNote)
+          .replace(/\{visitDate\}/g, v ? fmtDay(v.visitDate) : '');
+      // registration check (RUL-004) or follow-up (MSG-04 with a time)
+      const template = req.query.kind === 'register' ? 'MSG-03' : due && time && tpl('MSG-04') ? 'MSG-04' : due ? 'MSG-01' : 'MSG-02';
+      let text = fill(tpl(template)).replace(/\{patientNo\}/g, p.patientNo).replace(/ {2,}/g, ' ').replace(/ +([.,])/g, '$1').trim();
+      // a note on a template without {note} still reaches the patient
+      if (fuNote && template !== 'MSG-03' && !tpl(template).includes('{note}')) text += `\n${fuNote}`;
       const rules = await ruleValues(ctx.db);
       const cc = rules.num('RUL-003', 91);
       // each number with its own country (RUL-087); a landline (WhatsApp No) is skipped for the other number
@@ -187,7 +195,7 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           return r.dial === String(cc) ? waNumber(num, cc) : `${r.dial}${num}`.replace(/\D/g, '');
         })
         .find(Boolean);
-      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: wa ?? null, visitId: v?.id ?? null, followUp, dueDate: due, template, text };
+      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: wa ?? null, visitId: v?.id ?? null, followUp, dueDate: due, time: time || null, template, text };
     },
   );
 }
