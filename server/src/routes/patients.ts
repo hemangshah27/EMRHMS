@@ -11,6 +11,7 @@ import { orgCode } from '../core/org.js';
 import { createVisit } from './visits.js';
 import { ruleValues } from './rules.js';
 import { attachToFamily, familyOf, leaveFamily, onSameMobile } from '../core/family.js';
+import { recordMobileChange } from './frontdesk.js';
 
 /**
  * Screen rules for patient details (Settings > Rules): mobile needed (RUL-001), digits without the country
@@ -46,6 +47,7 @@ function patientValues(p: PatientInputT) {
     payerType: p.payerType ?? null,
     occupation: p.occupation?.length ? p.occupation.join(',') : null,
     allergies: p.allergies ?? null,
+    riskNote: p.riskNote ?? null,
     oldId: p.oldId ?? null,
     printLanguage: p.printLanguage,
   };
@@ -152,6 +154,7 @@ export function patientRoutes(app: FastifyInstance, ctx: AppContext) {
       if (!input.dob && before.dob && before.dobEstimated && input.ageYears != null) values.dob = before.dob;
       const occ = values.occupation !== before.occupation ? { occupationBy: me.id, occupationAt: new Date() } : {};
       const [after] = await tx.update(patient).set({ ...values, ...occ, updatedAt: new Date() }).where(eq(patient.id, before.id)).returning();
+      await recordMobileChange(tx, me, before.id, before, values);
       await logActivity(tx, actorOf(req), { action: 'patient.update', entity: 'patient', entityId: before.id, section: SECTION.registration, before, after });
       return { patient: after };
     });

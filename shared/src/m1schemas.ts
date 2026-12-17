@@ -40,6 +40,8 @@ export const PatientInput = z
     /** Occupations (OCC-xx, the clinic's own OCC-Lxx) and, for drivers, what they drive (OCV-xx); several allowed. */
     occupation: z.array(code).max(12).optional().nullable(),
     allergies: optText(500),
+    /** High-risk note for the red banner (RUL-038), e.g. on blood thinners, one-eyed. */
+    riskNote: optText(300),
     oldId: optText(50),
     printLanguage: LanguageSchema.default('en'),
   })
