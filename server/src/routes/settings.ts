@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { LetterheadSettings, RatesRequest, SECTION } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
@@ -7,6 +7,11 @@ import { appSetting, chargeRate, masterOption, organisation } from '../db/schema
 import { logActivity } from '../audit/log.js';
 import { actorOf, parse, requireAccess, requireLogin } from '../http.js';
 import { enabledModules } from './lists.js';
+import { applyDueRates, upcomingRates } from './money.js';
+import { ruleValues } from './rules.js';
+import { todayLocal } from '../core/numbering.js';
+import { chargeRateChange } from '../db/schema.js';
+import { HttpError } from '../http.js';
 
 export async function getSetting<T>(db: DbOrTx, key: string): Promise<T | null> {
   const [r] = await db.select().from(appSetting).where(eq(appSetting.key, key));
@@ -45,13 +50,16 @@ export function settingsRoutes(app: FastifyInstance, ctx: AppContext) {
       .from(masterOption)
       .where(and(eq(masterOption.fieldCode, 'BL-01'), inArray(masterOption.module, modules)))
       .orderBy(asc(masterOption.optionCode));
+    await applyDueRates(ctx.db);
     const rates = await ctx.db.select().from(chargeRate);
     const by = new Map(rates.map((r) => [r.code, r]));
+    const next = await upcomingRates(ctx.db);
     return {
       services: services.map((s) => ({
         ...s,
         rate: by.get(s.code)?.ratePaise != null ? by.get(s.code)!.ratePaise! / 100 : null,
         active: s.status === 'Active' && (by.get(s.code)?.active ?? true),
+        upcoming: next.get(s.code) ?? null,
       })),
     };
   });
@@ -60,12 +68,30 @@ export function settingsRoutes(app: FastifyInstance, ctx: AppContext) {
     const body = parse(RatesRequest, req.body);
     const me = req.user!;
     const changed: unknown[] = [];
+    const today = todayLocal();
+    const dated = (await ruleValues(ctx.db)).on('RUL-081', true);
+    const fromDate = dated && body.fromDate ? body.fromDate : today;
+    if (fromDate < today) throw new HttpError(400, 'A new rate cannot start before today: bills already made keep the rate they were made with');
     await ctx.db.transaction(async (tx) => {
       const existing = new Map((await tx.select().from(chargeRate)).map((r) => [r.code, r]));
+      const pending = await upcomingRates(tx);
       for (const r of body.rates) {
         const ratePaise = r.rate == null ? null : Math.round(r.rate * 100);
         const old = existing.get(r.code);
+        const waiting = pending.get(r.code);
+        if (fromDate > today) {
+          // a future rate (RUL-081): kept until its date; the present rate stays as it is
+          if (old ? old.ratePaise === ratePaise && old.active === r.active : ratePaise == null && r.active) continue;
+          if (waiting && waiting.fromDate === fromDate && Math.round((waiting.rate ?? -1) * 100) === (ratePaise ?? -100) && waiting.active === r.active) continue;
+          await tx.update(chargeRateChange).set({ droppedAt: new Date() }).where(and(eq(chargeRateChange.code, r.code), isNull(chargeRateChange.appliedAt), isNull(chargeRateChange.droppedAt)));
+          await tx.insert(chargeRateChange).values({ code: r.code, ratePaise, active: r.active, fromDate, setBy: me.id, setByName: me.displayName });
+          changed.push({ code: r.code, from: old ? { rate: old.ratePaise, active: old.active } : null, to: { rate: ratePaise, active: r.active }, fromDate });
+          continue;
+        }
         if (old && old.ratePaise === ratePaise && old.active === r.active) continue;
+        // a change from today also cancels a future one waiting for the same service
+        await tx.update(chargeRateChange).set({ droppedAt: new Date() }).where(and(eq(chargeRateChange.code, r.code), isNull(chargeRateChange.appliedAt), isNull(chargeRateChange.droppedAt)));
+        await tx.insert(chargeRateChange).values({ code: r.code, ratePaise, active: r.active, fromDate: today, setBy: me.id, setByName: me.displayName, appliedAt: new Date() });
         await tx
           .insert(chargeRate)
           .values({ code: r.code, ratePaise, active: r.active, updatedBy: me.id })

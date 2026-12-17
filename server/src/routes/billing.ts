@@ -10,6 +10,7 @@ import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, parse, requireAccess } from '../http.js';
 import { formatBillNo, formatReceiptNo, nextNumber, todayLocal, yy } from '../core/numbering.js';
 import { orgCode } from '../core/org.js';
+import { approveDiscount, packageOf } from './money.js';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
 
@@ -96,6 +97,9 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
       const label = new Map(services.map((s) => [s.code, s.label]));
       for (const i of body.items) if (!label.has(i.code)) throw new HttpError(400, `${i.code} is not a billing service`);
       const t = computeTotals(body.items, body.discount);
+      // RUL-083 / RUL-084: a discount above the limit needs an approver's PIN
+      const approvedBy = await approveDiscount(tx, me.organisationId, t.subtotal, t.discount, body.discount?.approvalPin);
+      if (body.packageId) await packageOf(tx, me.organisationId, body.packageId);
 
       const year = yy();
       const n = await nextNumber(tx, me.organisationId, 'bill', year);
@@ -117,6 +121,8 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
           totalPaise: t.total,
           status: t.total === 0 ? BILL_STATUS.settled : BILL_STATUS.pending,
           createdBy: me.id,
+          packageId: body.packageId ?? null,
+          discountApprovedBy: approvedBy,
         })
         .returning();
       await tx.insert(billItem).values(

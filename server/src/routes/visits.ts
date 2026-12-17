@@ -26,6 +26,7 @@ import { assistForVisit } from '../clinical/assist.js';
 import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
 import { ruleValues } from './rules.js';
 import { openNotes } from './frontdesk.js';
+import { duesOf } from './money.js';
 
 const CLINICAL = [SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests, SECTION.billing] as const;
 
@@ -120,7 +121,9 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
     // staff notes (RUL-036): open notes per patient, shown as a 📝 mark on the row
     const notes = (await ruleValues(ctx.db)).on('RUL-036', true) ? await openNotes(ctx.db, me.organisationId, [...new Set(rows.map((r) => r.patient.id))]) : [];
     const notesOf = (pid: string) => notes.filter((n) => n.patientId === pid).map((n) => n.note);
-    return { date, visits: rows.map((r) => ({ ...r, notes: notesOf(r.patient.id), timeline: t.get(r.visit.id) ?? { area: null, areaSince: null, waitingSince: null, done: [] } })) };
+    // pending dues (RUL-086)
+    const dues = (await ruleValues(ctx.db)).on('RUL-086', true) ? await duesOf(ctx.db, me.organisationId, [...new Set(rows.map((r) => r.patient.id))]) : new Map();
+    return { date, visits: rows.map((r) => ({ ...r, notes: notesOf(r.patient.id), duePaise: dues.get(r.patient.id)?.paise ?? 0, timeline: t.get(r.visit.id) ?? { area: null, areaSince: null, waitingSince: null, done: [] } })) };
   });
 
   app.post('/api/visits', { preHandler: requireAny([SECTION.queue, SECTION.registration], 'edit') }, async (req) => {

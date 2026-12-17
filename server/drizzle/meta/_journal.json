@@ -113,6 +113,13 @@
       "when": 1797620009000,
       "tag": "0015_front_desk",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797620010000,
+      "tag": "0016_money",
+      "breakpoints": true
     }
   ]
 }
