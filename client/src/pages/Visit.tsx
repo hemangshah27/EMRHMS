@@ -432,6 +432,8 @@ function SectionEditor(props: {
             notes={opts('RX-07')}
             editable={editable}
             guard={guard}
+            visitId={props.visitId}
+            dirty={dirty}
             onChange={update}
             onAdd={(values) => (setEntries((all) => [...all, { entryId: null, group: n, values }]), setDirty(true))}
             onRemove={(i) => (setEntries((all) => all.filter((_, j) => j !== i)), setDirty(true))}

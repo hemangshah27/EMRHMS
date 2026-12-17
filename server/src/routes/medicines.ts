@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { MEDICINE_FORMS, SECTION, guessForm, parseDuration, parseOften, type MedicineContent } from '@avc/shared';
+import { MEDICINE_FORMS, SECTION, guessForm, parseDuration, parseOften, type MedicineContent, type PackInfo, type PackKind } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { masterItem, masterOption, medicineInfo, medicineStandard } from '../db/schema.js';
@@ -58,7 +58,7 @@ export async function medicineContents(db: DbOrTx): Promise<MedicineContent[]> {
 const MED_FORM: Record<string, string> = { 'Eye Drop': 'RX-03-001', Tablet: 'RX-03-003', Capsule: 'RX-03-006', Injection: 'RX-03-008', Syrup: 'RX-03-004', 'Ear Drop': 'RX-03-014' };
 
 type Standard = { dose: string | null; often: string | null; durNum: string | null; durCode: string | null; eye: string | null; notes: string[]; by: string | null; at: Date; specialty: string };
-export type MedicineCard = { code: string; label: string; form: string | null; formGuessed: boolean; contents: string[]; contentsText: string | null; known: boolean; standard: Standard | null };
+export type MedicineCard = { code: string; label: string; form: string | null; formGuessed: boolean; contents: string[]; contentsText: string | null; known: boolean; standard: Standard | null; pack: Partial<PackInfo> | null };
 
 /** Everything the line needs about some medicines: form, contents, standard for the specialty (else the clinic's). */
 async function cards(db: DbOrTx, opts: { code: string; label: string }[], specialty: string): Promise<MedicineCard[]> {
@@ -98,6 +98,9 @@ async function cards(db: DbOrTx, opts: { code: string; label: string }[], specia
       contents: i?.contents ?? [],
       contentsText: i?.contentsText ?? null,
       known: !!i?.form,
+      pack: i && (i.packKind || i.pricePaise != null || i.packSize != null)
+        ? { kind: (i.packKind as PackKind | null) ?? undefined, size: i.packSize, pricePaise: i.pricePaise, loose: i.sellLoose ?? undefined, doseAmount: i.doseAmount, packName: i.packName }
+        : null,
       standard: s ? { dose: s.dose, often: s.often, durNum: s.durNum, durCode: s.durCode, eye: s.eye, notes: s.notes, by: s.updatedByName, at: s.updatedAt, specialty: s.specialty } : null,
     };
   });
@@ -120,6 +123,15 @@ const SaveMedicine = z.object({
   contentsText: z.string().trim().max(200).nullable().optional(),
   /** save the standard values too (the first-use box and "Save as standard") */
   standard: Std.nullable().optional(),
+});
+const SavePack = z.object({
+  kind: z.enum(['piece', 'ml', 'gram', 'whole']),
+  size: z.number().positive().max(100000).nullable().optional(),
+  packName: z.string().trim().max(20).nullable().optional(),
+  /** price of one pack, in rupees */
+  price: z.number().min(0).max(1000000).nullable().optional(),
+  loose: z.boolean().optional(),
+  doseAmount: z.number().positive().max(1000).nullable().optional(),
 });
 const NewMedicine = SaveMedicine.extend({ name: z.string().trim().min(2).max(120) });
 
@@ -193,6 +205,27 @@ export function medicineRoutes(app: FastifyInstance, ctx: AppContext) {
     await logActivity(ctx.db, actorOf(req), { action: 'medicine.standard', entity: 'medicine', entityId: opt.code, section: SECTION.diagnosisRx, after: body });
     const specialty = await rxSpecialty(ctx.db);
     return { medicine: (await cards(ctx.db, [opt], specialty))[0] };
+  });
+
+  /** What one pack holds and costs (RUL-105): asked once, at the desk or in the first-use box. */
+  app.put<{ Params: { code: string } }>('/api/medicines/:code/pack', { preHandler: requireAccess(SECTION.billing, 'edit') }, async (req) => {
+    const body = parse(SavePack, req.body);
+    const [opt] = await ctx.db.select({ code: masterOption.optionCode, label: masterOption.labelEn }).from(masterOption).where(and(eq(masterOption.optionCode, req.params.code), eq(masterOption.fieldCode, 'RX-01')));
+    if (!opt) throw new HttpError(404, 'Medicine not found');
+    const pack = {
+      packKind: body.kind,
+      packSize: body.size ?? null,
+      packName: body.packName || null,
+      pricePaise: body.price == null ? null : Math.round(body.price * 100),
+      sellLoose: body.loose ?? null,
+      doseAmount: body.doseAmount ?? null,
+      updatedBy: req.user!.id,
+      updatedAt: new Date(),
+    };
+    const [before] = await ctx.db.select().from(medicineInfo).where(eq(medicineInfo.medCode, opt.code));
+    await ctx.db.insert(medicineInfo).values({ medCode: opt.code, ...pack }).onConflictDoUpdate({ target: medicineInfo.medCode, set: pack });
+    await logActivity(ctx.db, actorOf(req), { action: 'medicine.pack', entity: 'medicine', entityId: opt.code, section: SECTION.billing, before: before ? { kind: before.packKind, size: before.packSize, pricePaise: before.pricePaise, loose: before.sellLoose } : null, after: body });
+    return { medicine: (await cards(ctx.db, [opt], await rxSpecialty(ctx.db)))[0] };
   });
 
   /** A medicine the clinic uses that is not in the list: its own code RX-01-Lnnnn, with form, contents, standard. */

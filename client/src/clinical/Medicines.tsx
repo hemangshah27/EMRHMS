@@ -11,15 +11,20 @@ import {
   parseDuration,
   parseOften,
   rxChecks,
+  defaultPack,
+  rxQty,
   rxSentence,
+  rupees,
   taperDays,
   type MedicineContent,
+  type PackInfo,
+  type PackKind,
   type MedicineForm,
   type RxCheckLine,
   type RxProblem,
 } from '@avc/shared';
 import { api, errorText } from '../api';
-import { labelOf, seedLabels, useRules, type Opt } from '../lists';
+import { labelOf, seedLabels, useCoreLists, useRules, type Opt } from '../lists';
 import { AddSelect } from './AddSelect';
 import { ClinicalContext } from './GradePick';
 
@@ -31,7 +36,7 @@ import { ClinicalContext } from './GradePick';
  */
 
 type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
-type Row = { e: { values: Val[] }; i: number };
+type Row = { e: { values: Val[]; entryId?: string | null }; i: number };
 
 export type MedicineCard = {
   code: string;
@@ -42,7 +47,17 @@ export type MedicineCard = {
   contentsText: string | null;
   known: boolean;
   standard: { dose: string | null; often: string | null; durNum: string | null; durCode: string | null; eye: string | null; notes: string[]; by: string | null; at: string; specialty: string } | null;
+  /** what one pack holds and costs (RUL-105); null until the clinic saves it */
+  pack: Partial<PackInfo> | null;
 };
+
+/** A medicine bill of this visit and the lines it gave (RUL-105). */
+type MedBill = {
+  bill: { id: string; billNo: string; status: string; totalPaise: number; paidPaise: number };
+  lines: { entryId: string | null; medCode: string; qty: number; unit: string; amountPaise: number; status: string }[];
+};
+/** What the desk changed on a line before billing: not given here, quantity or amount typed. */
+type DeskEdit = { off?: boolean; qty?: number | null; amount?: number | null };
 type Setup = { specialty: string; contents: MedicineContent[]; forms: MedicineForm[] };
 
 export function useMedicineSetup() {
@@ -125,6 +140,10 @@ export function MedicineEditor(props: {
   bunch?: (add: (values: Val[]) => void, remove: (i: number) => void) => ReactNode;
   /** SectionEditor asks this before saving */
   guard: { current: null | (() => RxProblem[]) };
+  /** for the quantity, price and medicine bill (RUL-105) */
+  visitId?: string;
+  /** unsaved changes: the medicine bill waits for the save */
+  dirty?: boolean;
 }) {
   const { rows, editable } = props;
   const rules = useRules();
@@ -150,7 +169,10 @@ export function MedicineEditor(props: {
   const pendingFocus = useRef<{ row: number; box: string } | null>(null);
   const lastDown = useRef(0);
 
-  const lines = editable ? [...rows.map((r) => ({ values: r.e.values, i: r.i as number | null })), { values: [] as Val[], i: null }] : rows.map((r) => ({ values: r.e.values, i: r.i as number | null }));
+  const lines: { values: Val[]; i: number | null; entryId: string | null }[] = [
+    ...rows.map((r) => ({ values: r.e.values, i: r.i as number | null, entryId: r.e.entryId ?? null })),
+    ...(editable ? [{ values: [] as Val[], i: null, entryId: null }] : []),
+  ];
   const read = lines.map((l) => readLine(l.values, cards[first(l.values, 'RX-01')?.code ?? '']));
 
   // checks across the prescription (the empty new line is left out)
@@ -162,6 +184,36 @@ export function MedicineEditor(props: {
     });
   const problems = rxChecks(checkLines, { contents, allergies, on: (code) => rules.on(code, true) });
   props.guard.current = () => problems;
+
+  // medicines given at the desk (RUL-105): quantity and price per line, Given here tick, Rx cost, medicine bill
+  const desk = rules.on('RUL-105', true) && !!props.visitId;
+  const billsQ = useQuery({
+    queryKey: ['med-bills', props.visitId],
+    enabled: desk,
+    queryFn: () => api<{ bills: MedBill[] }>(`/api/visits/${props.visitId}/medicine-bills`),
+  });
+  const billedLine = useMemo(() => {
+    const m = new Map<string, { line: MedBill['lines'][number]; bill: MedBill['bill'] }>();
+    for (const b of billsQ.data?.bills ?? []) for (const l of b.lines) if (l.entryId) m.set(l.entryId, { line: l, bill: b.bill });
+    return m;
+  }, [billsQ.data]);
+  const [deskEdits, setDeskEdits] = useState<Record<string, DeskEdit>>({});
+  const [packOpen, setPackOpen] = useState<string | null>(null);
+  const deskKey = (l: { i: number | null; entryId: string | null }) => l.entryId ?? `i${l.i}`;
+  const deskLines = lines.map((l, n) => {
+    const r = read[n]!;
+    const code = r.med?.code ?? null;
+    if (!desk || !code || l.i == null) return null;
+    const k = deskKey(l);
+    const ed = deskEdits[k] ?? {};
+    const q = rxQty({ form: r.formCode, dose: r.dose, often: r.often, eye: r.eye, duration: r.dur }, cards[code]?.pack ?? null, ed.qty ?? null);
+    const amount = ed.amount != null ? ed.amount : q.amountPaise != null ? q.amountPaise / 100 : null;
+    const billed = l.entryId ? (billedLine.get(l.entryId) ?? null) : null;
+    return { key: k, code, q, amount, given: !ed.off, billed, entryId: l.entryId, name: r.name };
+  });
+  const toBill = deskLines.filter((d): d is NonNullable<typeof d> => !!d && d.given && !d.billed);
+  const rxCost = deskLines.reduce((n, d) => n + (d && d.given ? (d.billed ? d.billed.line.amountPaise / 100 : (d.amount ?? 0)) : 0), 0);
+  const editDesk = (k: string, e: DeskEdit) => setDeskEdits((x) => ({ ...x, [k]: { ...x[k], ...e } }));
 
   useEffect(() => {
     const want = pendingFocus.current;
@@ -405,7 +457,7 @@ export function MedicineEditor(props: {
                         }
                       }}
                     >
-                      ★ standard
+                      ★
                     </button>
                   )}
                   {editable && line.i != null && (
@@ -418,13 +470,35 @@ export function MedicineEditor(props: {
               r.med || asking?.row === pos ? (
                 <tr key={`${line.i ?? 'new'}-b`} className="med-says">
                   <td colSpan={7}>
+                    {desk && r.med && line.i != null && <DeskCells d={deskLines[pos] ?? null} typed={!r.med.code} onEdit={(e) => editDesk(deskKey(line), e)} />}
                     {r.med && (
                       <span className="small">
                         {contentsTxt && <span className="muted">{contentsTxt} · </span>}
                         {r.form && <span className="muted">{r.form.name}{card?.formGuessed && !first(line.values, 'RX-03') ? ' (guessed)' : ''} · </span>}
                         <b>{sentence || (r.legacyOften ? [r.legacyDose, r.legacyOften].filter(Boolean).join(', ') : '')}</b>
                         {std && !differs && <span className="muted"> · standard</span>}
+                        {desk && deskLines[pos] && (
+                          <>
+                            <span className="muted"> · {packText(card?.pack ?? null, r.formCode)} </span>
+                            <button className="link small" tabIndex={-1} onClick={() => setPackOpen(packOpen === deskLines[pos]!.key ? null : deskLines[pos]!.key)}>
+                              pack &amp; price
+                            </button>
+                          </>
+                        )}
                       </span>
+                    )}
+                    {desk && card && deskLines[pos] && packOpen === deskLines[pos]!.key && (
+                      <PackBox
+                        card={card}
+                        formCode={r.formCode}
+                        onClose={() => setPackOpen(null)}
+                        onSaved={(c) => {
+                          remember(c);
+                          setPackOpen(null);
+                          editDesk(deskLines[pos]!.key, { qty: null, amount: null });
+                          void qc.invalidateQueries({ queryKey: ['med-info'] });
+                        }}
+                      />
                     )}
                     {lineProblems.map((p, k) => (
                       <div key={k} className={p.level === 'stop' ? 'error small' : 'warn small'}>
@@ -462,6 +536,208 @@ export function MedicineEditor(props: {
         </tbody>
       </table>
       {stops.length > 0 && editable && <div className="error small">Fix the lines marked ✋ before saving.</div>}
+      {desk && deskLines.some(Boolean) && (
+        <MedicineBillBar
+          visitId={props.visitId!}
+          cost={rxCost}
+          toBill={toBill}
+          bills={billsQ.data?.bills ?? []}
+          dirty={!!props.dirty}
+          onDone={() => {
+            setDeskEdits((x) => Object.fromEntries(Object.entries(x).filter(([, e]) => e.off).map(([k]) => [k, { off: true }])));
+            void qc.invalidateQueries({ queryKey: ['med-bills', props.visitId] });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+type DeskLine = { key: string; code: string; q: ReturnType<typeof rxQty>; amount: number | null; given: boolean; billed: { line: MedBill['lines'][number]; bill: MedBill['bill'] } | null; entryId: string | null; name: string };
+
+const PACK_KIND_LABEL: Record<PackKind, string> = { piece: 'pieces (strip / box)', ml: 'liquid (ml)', gram: 'powder (g)', whole: 'whole pack (drops, tube)' };
+const PAID = 'BL-04-003';
+
+/** "strip of 10 · ₹20 · loose ₹2 each", or what is still to set. */
+function packText(pack: Partial<PackInfo> | null, formCode: string | null) {
+  const q = rxQty({ form: formCode, dose: 1, often: 'od', duration: { num: '1', code: DURATION_UNITS.day } }, pack);
+  if (!pack || pack.pricePaise == null) return 'price not set';
+  const name = pack.packName || q.unit;
+  const size = pack.size ? ` of ${pack.size}${pack.kind === 'ml' ? ' ml' : pack.kind === 'gram' ? ' g' : ''}` : '';
+  const loose = pack.loose && pack.size && (pack.kind === 'piece' || pack.kind === 'gram') ? ` · loose ₹${rupees(pack.pricePaise / pack.size)} a ${pack.kind === 'gram' ? 'g' : q.unit}` : '';
+  return `${name}${size} ₹${rupees(pack.pricePaise)}${loose}`;
+}
+
+const unitPlural = (u: string, n: number) => (n === 1 || u === 'g' || u === 'ml' || u.endsWith('s') ? u : `${u}s`);
+
+/**
+ * Quantity, amount and Given here of one line, at the right of the line's second row (the line stays as
+ * wide as before). A line already on a medicine bill shows what was billed.
+ */
+function DeskCells({ d, typed, onEdit }: { d: DeskLine | null; typed: boolean; onEdit: (e: DeskEdit) => void }) {
+  if (!d) return typed ? <span className="desk-cells muted small" title="A typed name has no pack or price: pick it from the list, or add it as a new medicine">not in the list: no price</span> : null;
+  if (d.billed)
+    return (
+      <span className="desk-cells small" title={`On medicine bill ${d.billed.bill.billNo}`}>
+        {d.billed.line.qty} {unitPlural(d.billed.line.unit, d.billed.line.qty)} · ₹{rupees(d.billed.line.amountPaise)} · <b>{d.billed.line.status === 'out' || d.billed.bill.status === PAID ? '✓ paid' : '✓ billed'}</b>
+      </span>
+    );
+  return (
+    <span className={`desk-cells${d.given ? '' : ' off'}`}>
+      <label className="check small" title="Given here (untick when the patient buys it outside: it leaves the bill and stock)">
+        <input type="checkbox" checked={d.given} onChange={(e) => onEdit({ off: !e.target.checked })} /> given
+      </label>
+      <input
+        className="num desk-qty"
+        inputMode="decimal"
+        disabled={!d.given}
+        value={d.q.qty ?? ''}
+        placeholder="qty"
+        title={d.q.text || 'Type the quantity (when needed / continue lines cannot be counted)'}
+        onChange={(e) => onEdit({ qty: e.target.value === '' ? null : Number(e.target.value) || null, amount: null })}
+      />
+      <span className="muted small">{d.q.qty != null ? unitPlural(d.q.unit, d.q.qty) : ''}</span>
+      <span className="small">₹</span>
+      <input
+        className="num desk-amt"
+        inputMode="decimal"
+        disabled={!d.given}
+        value={d.amount ?? ''}
+        placeholder="price"
+        title="Amount for this line (type to change)"
+        onChange={(e) => onEdit({ amount: e.target.value === '' ? null : Number(e.target.value) })}
+      />
+    </span>
+  );
+}
+
+/** Rx cost and the medicine bill (with receipt) for the ticked lines. Stock leaves when the bill is paid. */
+function MedicineBillBar({ visitId, cost, toBill, bills, dirty, onDone }: { visitId: string; cost: number; toBill: DeskLine[]; bills: MedBill[]; dirty: boolean; onDone: () => void }) {
+  const lists = useCoreLists();
+  const [payNow, setPayNow] = useState(true);
+  const [method, setMethod] = useState('BL-02-001');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const noPrice = toBill.filter((d) => d.amount == null || d.q.qty == null);
+  const total = toBill.reduce((n, d) => n + (d.amount ?? 0), 0);
+  const make = async () => {
+    setErr('');
+    if (dirty) return setErr('Save the medicines first.');
+    if (noPrice.length) return setErr(`Give the quantity and price for ${noPrice.map((d) => d.name).join(', ')}.`);
+    setBusy(true);
+    try {
+      const res = await api<{ bill: { id: string } }>(`/api/visits/${visitId}/medicine-bill`, {
+        body: {
+          lines: toBill.map((d) => ({ entryId: d.entryId, medCode: d.code, text: d.q.text || `${d.q.qty} ${d.q.unit}`, qty: d.q.qty, unit: d.q.unit, packs: d.q.packs, pieces: d.q.pieces, amount: d.amount })),
+          payment: payNow && total > 0 ? { method, amount: Math.round(total * 100) / 100, reference: null } : null,
+        },
+      });
+      onDone();
+      window.open(`/print/bill/${res.bill.id}`, '_blank');
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="med-bill-bar">
+      <span>
+        Rx cost <b>₹{rupees(Math.round(cost * 100))}</b>
+      </span>
+      {bills.map((b) => (
+        <a key={b.bill.id} className="small" href={`/print/bill/${b.bill.id}`} target="_blank" rel="noreferrer" title="Print this medicine bill">
+          {b.bill.billNo} ₹{rupees(b.bill.totalPaise)} {b.bill.status === PAID ? 'paid' : `due ₹${rupees(b.bill.totalPaise - b.bill.paidPaise)}`}
+        </a>
+      ))}
+      {toBill.length > 0 && (
+        <span className="row tight" style={{ margin: 0 }}>
+          <label className="check small">
+            <input type="checkbox" checked={payNow} onChange={(e) => setPayNow(e.target.checked)} /> paid now
+          </label>
+          {payNow && (
+            <select value={method} onChange={(e) => setMethod(e.target.value)}>
+              {lists.data?.paymentMethods.map((o) => (
+                <option key={o.code} value={o.code}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="primary" disabled={busy} onClick={() => void make()} title={dirty ? 'Save the medicines first' : 'Bill the ticked medicines and print the bill'}>
+            Medicine bill ₹{rupees(Math.round(total * 100))}
+          </button>
+        </span>
+      )}
+      {err && <span className="error small">{err}</span>}
+    </div>
+  );
+}
+
+/** What one pack holds and costs: asked once per medicine, used for every patient after. */
+function PackBox({ card, formCode, onClose, onSaved }: { card: MedicineCard; formCode: string | null; onClose: () => void; onSaved: (c: MedicineCard) => void }) {
+  const start = { ...defaultPack(formCode), ...Object.fromEntries(Object.entries(card.pack ?? {}).filter(([, v]) => v != null)) } as PackInfo;
+  const [kind, setKind] = useState<PackKind>(start.kind);
+  const [size, setSize] = useState(start.size != null ? String(start.size) : '');
+  const [name, setName] = useState(start.packName ?? '');
+  const [price, setPrice] = useState(start.pricePaise != null ? rupees(start.pricePaise) : '');
+  const [loose, setLoose] = useState(!!start.loose);
+  const [doseAmount, setDoseAmount] = useState(start.doseAmount != null ? String(start.doseAmount) : '');
+  const [err, setErr] = useState('');
+  const save = async () => {
+    try {
+      const res = await api<{ medicine: MedicineCard }>(`/api/medicines/${encodeURIComponent(card.code)}/pack`, {
+        method: 'PUT',
+        body: { kind, size: size ? Number(size) : null, packName: name || null, price: price ? Number(price) : null, loose: (kind === 'piece' || kind === 'gram') && loose, doseAmount: doseAmount ? Number(doseAmount) : null },
+      });
+      onSaved(res.medicine);
+    } catch (e) {
+      setErr(errorText(e));
+    }
+  };
+  const unitWord = kind === 'ml' ? 'ml' : kind === 'gram' ? 'g' : kind === 'whole' ? 'ml of drops (optional)' : 'pieces';
+  return (
+    <div
+      className="first-use pack-box"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.ctrlKey) void save();
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <b>Pack and price of {card.label}</b> <span className="muted small">(saved once, used for every patient)</span>
+      <div className="row tight wrap">
+        <select value={kind} onChange={(e) => setKind(e.target.value as PackKind)} autoFocus>
+          {(Object.keys(PACK_KIND_LABEL) as PackKind[]).map((k) => (
+            <option key={k} value={k}>
+              {PACK_KIND_LABEL[k]}
+            </option>
+          ))}
+        </select>
+        <label className="small">
+          pack name <input className="short" value={name} onChange={(e) => setName(e.target.value)} placeholder="strip" />
+        </label>
+        <label className="small">
+          holds <input className="num" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value)} /> {unitWord}
+        </label>
+        <label className="small">
+          price of one pack ₹ <input className="num" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
+        </label>
+        {(kind === 'piece' || kind === 'gram') && (
+          <label className="check small" title="A pack may be opened: 2 tablets from a strip of 10 at ₹20 cost ₹4">
+            <input type="checkbox" checked={loose} onChange={(e) => setLoose(e.target.checked)} /> sell loose
+          </label>
+        )}
+        {(kind === 'ml' || kind === 'gram') && (
+          <label className="small">
+            one dose = <input className="num" inputMode="decimal" value={doseAmount} onChange={(e) => setDoseAmount(e.target.value)} placeholder={kind === 'ml' ? '5' : '3'} /> {kind === 'ml' ? 'ml (1 teaspoon)' : 'g'}
+          </label>
+        )}
+        <button className="primary" onClick={() => void save()}>
+          Save (Ctrl+Enter)
+        </button>
+        <button onClick={onClose}>Close (Esc)</button>
+      </div>
+      {err && <div className="error small">{err}</div>}
     </div>
   );
 }

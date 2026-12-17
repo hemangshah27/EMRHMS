@@ -89,4 +89,46 @@ describe('medicines', () => {
     const obs = (await call('GET', `/api/visits/${v.id}`)).json().observations.filter((o: { section: string }) => o.section === 'RX');
     expect(obs.find((o: { fieldCode: string }) => o.fieldCode === 'RX-09').valueText).toBe('1-1-1');
   });
+
+  it('saves pack and price, makes the medicine bill for ticked lines, and takes stock out only when paid', async () => {
+    const p = (await call('POST', '/api/patients', { patient: { name: 'Desk Medicines', sex: 'F', ageYears: 40 }, consent: true })).json().patient;
+    const v = (await call('POST', '/api/visits', { patientId: p.id })).json().visit;
+    const [a, b] = (await call('GET', '/api/medicines/search?q=tab')).json().medicines;
+    const packed = await call('PUT', `/api/medicines/${a.code}/pack`, { kind: 'piece', size: 10, price: 20, loose: true, packName: 'strip' });
+    expect(packed.statusCode).toBe(200);
+    expect(packed.json().medicine.pack).toMatchObject({ kind: 'piece', size: 10, pricePaise: 2000, loose: true });
+    expect((await call('GET', `/api/medicines/info?codes=${a.code}`)).json().medicines[0].pack.pricePaise).toBe(2000);
+
+    // only the ticked line is sent; 2 tablets loose = Rs 4
+    const made = await call('POST', `/api/visits/${v.id}/medicine-bill`, { lines: [{ entryId: 'e1', medCode: a.code, text: '2 tablets', qty: 2, unit: 'tablet', packs: 0, pieces: 2, amount: 4 }] });
+    expect(made.statusCode).toBe(200);
+    const bill = made.json().bill;
+    expect(bill).toMatchObject({ kind: 'MED', totalPaise: 400, status: 'BL-04-002' });
+    expect(made.json().items[0]).toMatchObject({ qty: 2, ratePaise: 200, amountPaise: 400 });
+    expect(made.json().items[0].description).toMatch(/\(tablets\)$/);
+    let rows = (await call('GET', `/api/visits/${v.id}/medicine-bills`)).json().bills;
+    expect(rows[0].lines[0]).toMatchObject({ entryId: 'e1', status: 'billed', outAt: null });
+    // the same line is not billed twice
+    expect((await call('POST', `/api/visits/${v.id}/medicine-bill`, { lines: [{ entryId: 'e1', medCode: a.code, text: '2 tablets', qty: 2, unit: 'tablet', amount: 4 }] })).statusCode).toBe(409);
+
+    // paid in full: stock out
+    expect((await call('POST', `/api/bills/${bill.id}/payments`, { method: 'BL-02-001', amount: 4 })).statusCode).toBe(200);
+    rows = (await call('GET', `/api/visits/${v.id}/medicine-bills`)).json().bills;
+    expect(rows[0].lines[0].status).toBe('out');
+
+    // a bill paid at once goes out at once; cancelling it returns the stock and frees the line
+    const paidNow = (await call('POST', `/api/visits/${v.id}/medicine-bill`, { lines: [{ entryId: 'e2', medCode: b.code, text: '1 strip (10 tablets)', qty: 1, unit: 'strip', packs: 1, pieces: 10, amount: 35 }], payment: { method: 'BL-02-001', amount: 35 } })).json();
+    expect(paidNow.bill.status).toBe('BL-04-003');
+    expect(paidNow.payments).toHaveLength(1);
+    await call('POST', `/api/bills/${paidNow.bill.id}/cancel`, { reason: 'Patient returned the medicine' });
+    rows = (await call('GET', `/api/visits/${v.id}/medicine-bills`)).json().bills;
+    expect(rows).toHaveLength(1);
+    const all = await t.sql`SELECT status FROM medicine_dispense WHERE bill_id = ${paidNow.bill.id}`;
+    expect(all[0]!.status).toBe('returned');
+
+    // switched off (clinic with its own pharmacy): no medicine bills at the desk
+    await call('PUT', '/api/rules', { values: { 'RUL-105': false } });
+    expect((await call('POST', `/api/visits/${v.id}/medicine-bill`, { lines: [{ entryId: 'e3', medCode: b.code, text: '1 strip', qty: 1, unit: 'strip', amount: 35 }] })).statusCode).toBe(400);
+    await call('PUT', '/api/rules', { values: { 'RUL-105': true } });
+  });
 });

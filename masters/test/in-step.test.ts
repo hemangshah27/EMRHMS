@@ -3,7 +3,7 @@
  * printable naming guide, the workbooks and the app never disagree.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ACCESS_SECTIONS, MEDICINE_FORMS, SHORT_FORMS } from '@avc/shared';
+import { ACCESS_SECTIONS, MEDICINE_FORMS, PACK_KINDS, SHORT_FORMS } from '@avc/shared';
 import { buildMasterPack, DEFAULT_SOURCE_DIR, type MasterPack } from '../src/index.js';
 
 let pack: MasterPack;
@@ -52,5 +52,10 @@ describe('app and masters in step', () => {
       .filter((r) => r.data['Kind'] === 'Word')
       .map((r) => ({ typed: String(r.data['Typed']).split(',').map((x) => x.trim()), meaning: r.data['Meaning'] }));
     expect(words).toEqual(SHORT_FORMS.map((f) => ({ typed: f.typed, meaning: f.meaning })));
+  });
+
+  it('pack kinds: CORE "Pack kinds" are the kinds the desk quantity works with', () => {
+    const kinds = rowsOf('CORE', 'Pack kinds').map((r) => String(r.data['Kind']));
+    expect(kinds).toEqual(PACK_KINDS);
   });
 });

@@ -134,6 +134,13 @@
       "when": 1797620030000,
       "tag": "0018_medicine_standards",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797620040000,
+      "tag": "0019_medicine_dispensing",
+      "breakpoints": true
     }
   ]
 }

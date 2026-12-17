@@ -760,3 +760,18 @@ select.med-note { max-width: 7rem; font-size: 0.8rem; }
 .shortbox { position: relative; }
 .ready-list { min-width: 360px; max-height: 340px; }
 .ready-list .code { display: inline-block; min-width: 4.6rem; font-weight: 600; }
+/* medicines given at the desk (RUL-105) */
+table.med-table .desk-cells { float: right; display: inline-flex; gap: 0.35rem; align-items: center; margin-left: 0.8rem; }
+table.med-table .desk-cells.off { opacity: 0.55; }
+table.med-table input.desk-qty { width: 3.4rem; padding: 0.1rem 0.3rem; }
+table.med-table input.desk-amt { width: 4.4rem; padding: 0.1rem 0.3rem; }
+.med-bill-bar { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; margin-top: 0.5rem; padding: 0.4rem 0.6rem; background: #f4f8fb; border: 1px solid #d6e2ec; border-radius: 6px; }
+.pack-box input.num { width: 4.5rem; }
+.pack-box input.short { width: 6rem; }
+/* keep the medicine line inside the section card next to Clinical assist */
+table.med-table input.dosebox { width: 2.6rem; }
+table.med-table td { padding-left: 0.3rem; padding-right: 0.3rem; }
+table.med-table [data-box="often"], table.med-table [data-box="dur"] { width: 5.6rem; }
+table.med-table td:first-child { max-width: 16rem; }
+table.med-table select { max-width: 6.5rem; }
+table.med-table .pack-box select { max-width: none; }

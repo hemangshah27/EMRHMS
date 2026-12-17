@@ -384,7 +384,7 @@ export function PrintBillPage() {
       <PageSize size={size} />
       <AutoPrint ready={ready} />
       <Letterhead lh={lh.data?.letterhead} />
-      <h3 className="ptitle">{bill.cancelReason ? 'Bill (CANCELLED)' : 'Bill'}</h3>
+      <h3 className="ptitle">{bill.kind === 'MED' ? 'Medicine bill' : 'Bill'}{bill.cancelReason ? ' (CANCELLED)' : ''}</h3>
       <PatientLine p={patient} extra={`Bill ${bill.billNo} · ${bill.billDate}`} />
       <table className="ptable">
         <thead>
