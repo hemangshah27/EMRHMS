@@ -215,7 +215,7 @@ export function VitalsInput({ opts, mine, editable, put, ranges, first = true, o
             return e ? { ...r, normal: Math.min(r.to, Math.max(r.from, e.start)), usual: `${e.low} to ${e.high}` } : r;
           });
           const parts = (v?.num ?? '').split('/');
-          const warn = flag && exp.some((e, i) => e && parts[i] != null && parts[i] !== '' && valueLevel(Number(parts[i]), e) !== 'ok');
+          const warn = exp.map((e, i) => flag && !!e && parts[i] != null && parts[i] !== '' && valueLevel(Number(parts[i]), e) !== 'ok');
           const centile = GROWTH_OF[o.code] && v?.num && months != null && months <= ADULT_MONTHS && sex && L ? growthAt(L.growth, GROWTH_OF[o.code]!, sex, months) : null;
           const c = centile ? centileOf(Number(v!.num), centile.p) : null;
           return (
