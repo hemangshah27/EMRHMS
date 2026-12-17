@@ -17,6 +17,7 @@ type Row = {
   visit: { id: string; queueNo: number; status: string; reason: string | null; reasons?: string | null; mode: string; createdAt: string; calledAt: string | null; doctorId: string | null };
   patient: { id: string; patientNo: string; name: string; sex: string; dob: string | null; mobile: string | null; mobileVerifiedNumber?: string | null; allergies?: string | null; riskNote?: string | null };
   notes?: string[];
+  duePaise?: number;
   doctorName: string | null;
   timeline?: Timeline;
 };
@@ -138,6 +139,11 @@ export function QueuePage({ me }: { me: SessionUser }) {
                 {alertOn && (r.patient.allergies || r.patient.riskNote) && (
                   <span className="q-mark alert" title={[r.patient.allergies && `Allergy: ${r.patient.allergies}`, r.patient.riskNote && `High risk: ${r.patient.riskNote}`].filter(Boolean).join(' · ')}>
                     ⚠
+                  </span>
+                )}
+                {!!r.duePaise && (
+                  <span className="q-mark due" title={`Unpaid bills: ₹ ${(r.duePaise / 100).toFixed(2)}`}>
+                    ₹
                   </span>
                 )}
                 {!!r.notes?.length && (

@@ -6,6 +6,7 @@ import { useAssist, useHistory, useIcd10, useWorkupLists } from '../clinical/hoo
 import { AssistPanel } from '../clinical/AssistPanel';
 import { HeaderStrip } from '../clinical/HeaderStrip';
 import { AlertBanner, NotesLine } from '../clinical/FrontDesk';
+import { DuesLine } from '../clinical/Money';
 import { OccupationLine } from '../clinical/Occupation';
 import { FlagsLine, ReasonLine, reasonText, useFlagLists } from '../clinical/Flags';
 import { FamilyEditor, QuickTickPick, useQuickPicks, type QuickGroup } from '../clinical/HistoryPick';
@@ -231,6 +232,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
         <LockBar />
         <div className="head-lines">
         <AlertBanner allergies={patient.allergies} riskNote={patient.riskNote} compact />
+        <DuesLine patientId={patient.id} />
         <NotesLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.diagnosisRx)} />
         <ReasonLine visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         <OccupationLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
