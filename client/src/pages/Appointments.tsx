@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useEffect } from 'react';
 import type { Patient } from './Patients';
-import { APPOINTMENT_STATUS, SECTION, VISIT_STATUS, type SessionUser } from '@avc/shared';
+import { APPOINTMENT_STATUS, SECTION, VISIT_STATUS, WEEKDAY_SHORT, sitsOn, type SessionUser, type Sitting } from '@avc/shared';
 import { api, errorText } from '../api';
 import { canEdit } from '../App';
 import { t } from '../i18n';
@@ -37,9 +37,12 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
   if (lists.data) seedLabels([...lists.data.appointmentStatuses, ...lists.data.visitReasons]);
   const editable = canEdit(me, SECTION.queue);
 
-  const book = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const day = useDaySchedule(date);
+  const [outside, setOutside] = useState('');
+  const book = async (e?: React.FormEvent, anyway = false) => {
+    e?.preventDefault();
     setMsg('');
+    setOutside('');
     try {
       await api('/api/appointments', {
         body: {
@@ -51,12 +54,17 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           note: f.note || null,
           minutes: Number(f.minutes),
           startAt: new Date(`${date}T${f.time}:00`).toISOString(),
+          ...(anyway ? { outside: true } : {}),
         },
       });
       setF({ ...f, name: '', mobile: '', patientId: '', patientLabel: '', note: '' });
       void list.refetch();
+      void day.refetch();
     } catch (e) {
-      setMsg(errorText(e));
+      const text = errorText(e);
+      // RUL-133: outside the doctor's sitting asks once
+      if (/OUTSIDE_SITTING/.test(text)) setOutside(text.replace(/^.*OUTSIDE_SITTING:\s*/, '').replace(/^./, (c) => c.toUpperCase()));
+      else setMsg(text);
     }
   };
   const act = async (url: string, body?: object) => {
@@ -118,6 +126,7 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
         {list.data?.appointments.length === 0 && <p className="muted">No appointments on this day.</p>}
       </div>
       <DayPlanner date={date} onPickTime={editable ? (time) => setF((x) => ({ ...x, time })) : undefined} />
+      <SittingsMonth date={date} onPick={setDate} />
       </div>
       {editable && (
         <form className="card" onSubmit={book} data-enter-next>
@@ -165,17 +174,13 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
               </select>
             </label>
           </div>
-          <label>
-            {t('doctor')}
-            <select value={f.doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : '')} onChange={(e) => setF({ ...f, doctorId: e.target.value })}>
-              <option value="" />
-              {lists.data?.doctors.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <DoctorPick
+            day={day.data}
+            value={f.doctorId || (lists.data?.doctors.length === 1 ? lists.data.doctors[0]!.id : '')}
+            time={f.time}
+            onChange={(doctorId, time) => setF({ ...f, doctorId, ...(time ? { time } : {}) })}
+            onTime={(time) => setF({ ...f, time })}
+          />
           <label>
             {t('reason')}
             <select value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>
@@ -191,6 +196,19 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
             Note
             <input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} />
           </label>
+          {outside && (
+            <div className="banner warn">
+              {outside}
+              <div className="row">
+                <button type="button" onClick={() => void book(undefined, true)}>
+                  Book anyway
+                </button>
+                <button type="button" className="link" onClick={() => setOutside('')}>
+                  Change the time
+                </button>
+              </div>
+            </div>
+          )}
           <button className="primary">{t('book')}</button>
         </form>
       )}
@@ -310,6 +328,167 @@ export function DayPlanner({ date, onPickTime }: { date: string; onPickTime?: (h
         </tbody>
       </table>
       <p className="muted small">Blue: booked · green: arrived · grey: walk-in. Click a free hour to book in it.</p>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- doctor sittings (Z1 Timings) on R3 */
+
+type DayDoc = {
+  date: string;
+  doctorId: string;
+  doctorName: string;
+  kind: string;
+  from: string;
+  to: string;
+  session: string | null;
+  slotMinutes: number;
+  maxPatients: number | null;
+  booked: number;
+  full: boolean;
+  slots: { time: string; free: boolean }[];
+};
+type DaySchedule = { date: string; sittings: DayDoc[]; scheduled: string[]; branchHours: { from: string; to: string; session: string | null }[] };
+
+function useDaySchedule(date: string) {
+  return useQuery({ queryKey: ['schedule-day', date], queryFn: () => api<DaySchedule>(`/api/schedule/day?date=${date}`) });
+}
+
+/**
+ * Doctor for a booking (RUL-132): doctors sitting on the day first, with their times and how full they are; the
+ * others under "Not sitting this day". The picked doctor's free slots show as buttons (RUL-135).
+ */
+function DoctorPick({ day, value, time, onChange, onTime }: { day?: DaySchedule; value: string; time: string; onChange: (doctorId: string, time?: string) => void; onTime: (t: string) => void }) {
+  const lists = useCoreLists();
+  const rules = useRules();
+  const doctors = lists.data?.doctors ?? [];
+  const sitting = day?.sittings ?? [];
+  const sittingIds = new Set(sitting.map((s) => s.doctorId));
+  const byRule = rules.on('RUL-132', true) && sitting.length > 0;
+  const mine = sitting.filter((s) => s.doctorId === value);
+  const firstFree = (id: string) => sitting.filter((s) => s.doctorId === id).flatMap((s) => s.slots).find((x) => x.free)?.time;
+  const label = (s: DayDoc) => `${s.from} to ${s.to}${s.maxPatients ? ` · ${s.booked}/${s.maxPatients}` : ''}${s.full ? ' · full' : ''}`;
+  return (
+    <>
+      <label>
+        {t('doctor')}
+        <select value={value} onChange={(e) => onChange(e.target.value, firstFree(e.target.value))}>
+          <option value="" />
+          {byRule ? (
+            <>
+              <optgroup label="Sitting this day">
+                {doctors
+                  .filter((d) => sittingIds.has(d.id))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({sitting.filter((s) => s.doctorId === d.id).map(label).join(', ')})
+                    </option>
+                  ))}
+              </optgroup>
+              <optgroup label="Not sitting this day">
+                {doctors
+                  .filter((d) => !sittingIds.has(d.id))
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                      {day?.scheduled.includes(d.id) ? '' : ' (no timings set)'}
+                    </option>
+                  ))}
+              </optgroup>
+            </>
+          ) : (
+            doctors.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))
+          )}
+        </select>
+      </label>
+      {mine.map((s) => (
+        <div key={s.from}>
+          <div className="sit-line">
+            Sits {s.from} to {s.to}
+            {s.session ? ` (${s.session})` : ''} · {s.slotMinutes} min slots{s.maxPatients ? ` · ${s.booked} of ${s.maxPatients} booked` : ` · ${s.booked} booked`}
+          </div>
+          {rules.on('RUL-135', true) && (
+            <div className="slot-chips">
+              {s.slots.map((x) => (
+                <button key={x.time} type="button" className={`${x.free ? '' : 'taken'} ${x.time === time ? 'picked' : ''}`} disabled={!x.free} onClick={() => onTime(x.time)} title={x.free ? 'Free: book at this time' : 'Taken'}>
+                  {x.time}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      {value && day && mine.length === 0 && day.scheduled.includes(value) && <div className="muted small">This doctor does not sit on this day.</div>}
+    </>
+  );
+}
+
+type MonthDay = { date: string; doctorId: string; doctorName: string; kind: string; from: string; to: string };
+
+/** Month calendar of who sits when (RUL-134); visiting doctors in amber. Click a day to book on it. */
+function SittingsMonth({ date, onPick }: { date: string; onPick: (d: string) => void }) {
+  const rules = useRules();
+  const on = rules.on('RUL-134', true);
+  const first = `${date.slice(0, 8)}01`;
+  const [y, m] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  const last = `${date.slice(0, 8)}${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+  const q = useQuery({
+    queryKey: ['schedule-month', first],
+    enabled: on,
+    queryFn: () => api<{ days: MonthDay[]; branchHours: Sitting[] }>(`/api/schedule?from=${first}&to=${last}`),
+  });
+  if (!on || !q.data || (q.data.days.length === 0 && q.data.branchHours.length === 0)) return null;
+  const lead = new Date(y, m - 1, 1).getDay();
+  const n = new Date(y, m, 0).getDate();
+  const cells = [...Array.from({ length: lead }, () => ''), ...Array.from({ length: n }, (_, i) => `${date.slice(0, 8)}${String(i + 1).padStart(2, '0')}`)];
+  const today = localDate();
+  const hours = q.data.branchHours;
+  const shift = (k: number) => {
+    const d = new Date(y, m - 1 + k, 1);
+    onPick(localDate(d));
+  };
+  return (
+    <div className="card">
+      <div className="row between">
+        <h3>Doctor sittings</h3>
+        <span className="row">
+          <button className="link" onClick={() => shift(-1)}>
+            ←
+          </button>
+          <strong>{new Date(y, m - 1, 1).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</strong>
+          <button className="link" onClick={() => shift(1)}>
+            →
+          </button>
+        </span>
+      </div>
+      <div className="month-grid">
+        {WEEKDAY_SHORT.map((w) => (
+          <span key={w} className="mh">
+            {w}
+          </span>
+        ))}
+        {cells.map((c, i) => {
+          if (!c) return <span key={i} className="md other" />;
+          const docs = q.data!.days.filter((d) => d.date === c);
+          const closed = hours.length > 0 && !hours.some((h) => sitsOn(h, c));
+          return (
+            <span key={c} className={`md ${closed ? 'closed' : ''} ${c === date ? 'sel' : ''} ${c === today ? 'today' : ''}`} onClick={() => onPick(c)} title={docs.map((d) => `${d.doctorName} ${d.from} to ${d.to}`).join('\n')}>
+              <span className="dn">{Number(c.slice(8))}</span>
+              {closed && docs.length === 0 && <span className="muted"> closed</span>}
+              {docs.map((d) => (
+                <span key={d.doctorId + d.from} className={`doc ${d.kind === 'DRK-03' ? 'visiting' : ''}`}>
+                  {d.doctorName.replace(/^(Dr|Prof\. Dr|Vd)\s+/, '')} {d.from}
+                </span>
+              ))}
+            </span>
+          );
+        })}
+      </div>
+      <p className="muted small">Amber: visiting doctor. Grey: branch closed. Timings are set in Z1 Organisation setup, step 6.</p>
     </div>
   );
 }

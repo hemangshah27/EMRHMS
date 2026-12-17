@@ -77,7 +77,7 @@ export async function createVisit(
       mode: v.mode ?? (v.appointmentId ? 'VIS-10-002' : 'VIS-10-001'),
       status: VISIT_STATUS.waiting,
       // with one doctor in the clinic, the visit is theirs without anyone picking the name
-      doctorId: v.doctorId ?? (await soleDoctorId(db)),
+      doctorId: v.doctorId ?? (await soleDoctorId(db, me.branchId)),
       appointmentId: v.appointmentId ?? null,
       createdBy: me.id,
     })

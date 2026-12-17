@@ -14,3 +14,4 @@ export * from './printwords.js';
 export * from './mobile.js';
 export * from './medicines.js';
 export * from './dispense.js';
+export * from './schedule.js';

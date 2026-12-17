@@ -6,6 +6,8 @@ import { api, fmtBytes, fmtDate, workstation } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
 import { codeOf } from '../screens';
+import { useRules } from '../lists';
+import { SetupStepsCard } from './OrgSetup';
 
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -15,6 +17,7 @@ const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() 
  */
 export function HomePage({ user, status }: { user: SessionUser; status?: HealthReport }) {
   const today = localDate();
+  const rules = useRules();
   const clinical = [SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction].some((s) => canView(user, s));
   const seeQueue = canView(user, SECTION.queue) || clinical;
   const queue = useQuery({
@@ -56,6 +59,7 @@ export function HomePage({ user, status }: { user: SessionUser; status?: HealthR
       <p className="muted">
         {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} · signed in on {workstation() || 'this device'}
       </p>
+      {canEdit(user, SECTION.settings) && rules.on('RUL-130', true) && <SetupStepsCard />}
       <div className="tiles">
         {tiles.map((x) => (
           <Link key={x.to} to={x.to} className="tile">

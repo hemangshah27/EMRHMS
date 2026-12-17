@@ -126,6 +126,8 @@ export const AppointmentRequest = z
     minutes: z.number().int().min(5).max(240).default(10),
     reason: code.optional().nullable(),
     note: optText(500),
+    /** Book even though it is outside the doctor's sitting or over their most patients (RUL-133 asks once). */
+    outside: z.boolean().optional(),
   })
   .refine((a) => a.patientId || a.name, { message: 'Pick a patient or type a name', path: ['name'] });
 

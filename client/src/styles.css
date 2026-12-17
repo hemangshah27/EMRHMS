@@ -775,3 +775,48 @@ table.med-table [data-box="often"], table.med-table [data-box="dur"] { width: 5.
 table.med-table td:first-child { max-width: 16rem; }
 table.med-table select { max-width: 6.5rem; }
 table.med-table .pack-box select { max-width: none; }
+
+/* ---------------------------------------------------------------- Z1 organisation setup (Dec 2026) */
+.org-setup { grid-template-columns: 260px 1fr; }
+.setup-steps { list-style: none; padding: 0; margin: 0.5rem 0; }
+.setup-steps li { display: flex; justify-content: space-between; align-items: center; padding: 0.35rem 0.4rem; border-radius: 6px; }
+.setup-steps li.on { background: #e3f1f8; }
+.setup-steps li button.link { font-weight: 600; color: var(--ink); text-decoration: none; }
+.step-tick { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #eef1f5; color: var(--muted); font-size: 0.8rem; margin-right: 0.35rem; }
+.setup-steps li.done .step-tick { background: #e2f4e7; color: var(--ok); }
+.sub-form { border-top: 1px solid var(--line); margin-top: 0.8rem; padding-top: 0.6rem; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: #f5f9fc; }
+tr.selected { background: #e3f1f8; }
+.tag.visiting { background: #fff4d6; color: #8a5a00; }
+.chip.warn { border-color: #f0c36d; }
+a.chip { text-decoration: none; }
+.radio-list { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.3rem 0 0.6rem; }
+.owner-pick { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.5rem 0 0.8rem; }
+.sitting-row { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; margin-bottom: 0.6rem; background: #fbfcfd; display: flex; flex-direction: column; gap: 0.4rem; }
+.sitting-row .row label { display: flex; flex-direction: column; font-size: 0.8rem; }
+.sitting-row .narrow-num input { width: 5rem; }
+.sitting-says { font-weight: 600; color: #0b6e99; }
+.md-input { width: 8rem; }
+.error-text { color: var(--bad); }
+.setup-home { border-left: 4px solid #f0c36d; }
+.starters { margin: 0.4rem 0; }
+.branch-tag, .branch-pick { font-size: 0.8rem; margin-right: 0.4rem; }
+.branch-tag { padding: 0.1rem 0.45rem; border-radius: 999px; background: #eef1f5; }
+/* R3 doctor sittings */
+.slot-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.25rem 0 0.4rem; }
+.slot-chips button { padding: 0.1rem 0.4rem; font-size: 0.8rem; }
+.slot-chips button.taken { text-decoration: line-through; opacity: 0.5; }
+.slot-chips button.picked { background: #0b6e99; color: #fff; }
+.sit-line { font-size: 0.82rem; color: #0b6e99; }
+.month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.month-grid .mh { font-size: 0.75rem; color: var(--muted); text-align: center; }
+.month-grid .md { min-height: 4.2rem; border: 1px solid var(--line); border-radius: 4px; padding: 2px 3px; font-size: 0.72rem; cursor: pointer; background: #fff; }
+.month-grid .md.other { visibility: hidden; }
+.month-grid .md.closed { background: #f3f3f3; color: var(--muted); }
+.month-grid .md.sel { outline: 2px solid #0b6e99; }
+.month-grid .md.today .dn { background: #0b6e99; color: #fff; border-radius: 3px; padding: 0 3px; }
+.month-grid .dn { font-weight: 600; }
+.month-grid .doc { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 3px; padding: 0 2px; margin-top: 1px; background: #e3f1f8; }
+.month-grid .doc.visiting { background: #fff4d6; color: #8a5a00; font-weight: 600; }
+.banner.warn { background: #fff4d6; border-color: #f0c36d; color: #6b4600; margin: 0.4rem 0; }

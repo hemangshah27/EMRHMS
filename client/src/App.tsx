@@ -30,6 +30,8 @@ import { UpdateNotice } from './UpdateNotice';
 import { UndoToast } from './clinical/SectionTools';
 import { KeysPage } from './pages/Keys';
 import { CommandBar, FavouritesBar, ProblemButton, SearchButton } from './CommandBar';
+import { OrgSetupPage } from './pages/OrgSetup';
+import { BranchPicker } from './BranchPicker';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
   const g = user?.grants.find((x) => x.section === section);
@@ -113,6 +115,7 @@ function Chrome({ user }: { user: SessionUser }) {
     { to: '/appointments', label: t('appointments'), show: canView(user, SECTION.queue) },
     { to: '/billing', label: t('billing'), show: canView(user, SECTION.billing) },
     { to: '/reports', label: t('reports'), show: canView(user, SECTION.reports) },
+    { to: '/organisation', label: 'Setup', show: canView(user, SECTION.settings) || canView(user, SECTION.users) },
     { to: '/settings', label: t('settings'), show: canView(user, SECTION.settings) || canView(user, SECTION.billing) },
     { to: '/users', label: t('users'), show: canView(user, SECTION.users) },
     { to: '/masters', label: t('masters'), show: canView(user, SECTION.masters) },
@@ -148,6 +151,7 @@ function Chrome({ user }: { user: SessionUser }) {
         <span className="who">
           <SearchButton />
           <ProblemButton />
+          <BranchPicker user={user} />
           {user.displayName}
           <NavLink to="/keys" className="link small" title={`My function keys${alt['Z7'] ? ` · Alt + ${alt['Z7']}` : ''}`}>
             <AltLabel label="Keys" letter={alt['Z7']} />
@@ -191,6 +195,7 @@ function Chrome({ user }: { user: SessionUser }) {
           <Route path="/billing/:id" element={<BillDetailPage me={user} />} />
           <Route path="/reports" element={<ReportsPage me={user} />} />
           <Route path="/settings" element={<SettingsPage me={user} />} />
+          <Route path="/organisation" element={<OrgSetupPage me={user} />} />
           <Route path="/users" element={<UsersPage me={user} />} />
           <Route path="/masters" element={<MastersPage me={user} />} />
           <Route path="/activity" element={<ActivityPage />} />

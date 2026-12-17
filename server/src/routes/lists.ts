@@ -3,23 +3,35 @@ import { and, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { CASE_PAPER, EYE_SECTIONS, SECTION, eyeFieldCodes, prefetchFields, sectionFields } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
-import { appUser, masterField, masterItem, masterModule, masterOption, observation, userGrant } from '../db/schema.js';
+import { appUser, doctorProfile, masterField, masterItem, masterModule, masterOption, observation, userGrant } from '../db/schema.js';
 import { HttpError, requireLogin } from '../http.js';
 import { countryCodes, payerFields } from '../core/contact.js';
 
-/** Active users who may edit diagnosis and prescription (the clinic's doctors). */
-export async function doctorList(db: DbOrTx) {
-  return db
+/**
+ * The clinic's doctors: everyone in Z1 Doctors (with or without a login), plus active users who may edit diagnosis
+ * and prescription. With a branch, a Z1 doctor shows only where they work (no branch ticked = every branch).
+ */
+export async function doctorList(db: DbOrTx, branchId?: string | null) {
+  const byGrant = await db
     .select({ id: appUser.id, name: appUser.displayName })
     .from(appUser)
     .innerJoin(userGrant, and(eq(userGrant.userId, appUser.id), eq(userGrant.section, SECTION.diagnosisRx), eq(userGrant.canEdit, true)))
-    .where(eq(appUser.active, true))
-    .orderBy(asc(appUser.displayName));
+    .where(and(eq(appUser.active, true), eq(appUser.loginEnabled, true)));
+  const profiles = await db
+    .select({ id: appUser.id, name: appUser.displayName, kind: doctorProfile.kind, specialty: doctorProfile.specialty, branchIds: doctorProfile.branchIds, departmentId: doctorProfile.departmentId })
+    .from(doctorProfile)
+    .innerJoin(appUser, eq(appUser.id, doctorProfile.userId))
+    .where(eq(appUser.active, true));
+  const prof = new Map(profiles.map((p) => [p.id, p]));
+  const out: { id: string; name: string; kind: string | null; specialty: string | null; departmentId: string | null }[] = [];
+  for (const p of profiles) if (!branchId || p.branchIds.length === 0 || p.branchIds.includes(branchId)) out.push({ id: p.id, name: p.name, kind: p.kind, specialty: p.specialty, departmentId: p.departmentId });
+  for (const u of byGrant) if (!prof.has(u.id)) out.push({ id: u.id, name: u.name, kind: null, specialty: null, departmentId: null });
+  return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The only doctor of the clinic, when there is exactly one; used as the default doctor. */
-export async function soleDoctorId(db: DbOrTx): Promise<string | null> {
-  const d = await doctorList(db);
+export async function soleDoctorId(db: DbOrTx, branchId?: string | null): Promise<string | null> {
+  const d = await doctorList(db, branchId);
   return d.length === 1 ? d[0]!.id : null;
 }
 
@@ -257,7 +269,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /** Small lists for registration, queue and billing. */
-  app.get('/api/lists/core', { preHandler: requireLogin }, async () => {
+  app.get('/api/lists/core', { preHandler: requireLogin }, async (req) => {
     const modules = await enabledModules(ctx.db);
     const opt = (field: string) =>
       ctx.db
@@ -266,7 +278,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
         .where(and(eq(masterOption.fieldCode, field), inArray(masterOption.module, modules), eq(masterOption.status, 'Active')))
         .orderBy(asc(masterOption.optionCode));
     // Doctors: active users who may edit diagnosis and prescription.
-    const doctors = await doctorList(ctx.db);
+    const doctors = await doctorList(ctx.db, req.user!.branchId);
     const payers = await payerFields(ctx.db);
     return {
       referralTypes: await coreList(ctx.db, 'RFT'),
@@ -289,6 +301,15 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       payerFields: payers,
       payerLists: Object.fromEntries(await Promise.all([...new Set(payers.map((f) => f.list).filter((l): l is string => !!l))].map(async (l) => [l, await formList(ctx.db, l)] as const))),
       doctors,
+      // organisation setup (Z1): CORE "Form lists"
+      doctorKinds: await formList(ctx.db, 'DRK'),
+      designations: await formList(ctx.db, 'STD'),
+      titles: await formList(ctx.db, 'DTL'),
+      councils: await formList(ctx.db, 'MCL'),
+      sessions: await formList(ctx.db, 'SSN'),
+      sittingPatterns: await formList(ctx.db, 'SCP'),
+      branchModes: await formList(ctx.db, 'BRM'),
+      departmentStarters: await formList(ctx.db, 'CDP'),
     };
   });
 }

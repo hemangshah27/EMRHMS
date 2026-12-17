@@ -18,8 +18,9 @@ import { hashPassword } from '../auth/password.js';
 import { deleteUserSessions, loadGrants } from '../auth/session.js';
 import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, parse, requireAccess } from '../http.js';
+import { ruleValues } from './rules.js';
 
-type GrantIn = { section: string; view: boolean; edit: boolean };
+export type GrantIn = { section: string; view: boolean; edit: boolean };
 
 function normalise(grants: GrantIn[]): GrantIn[] {
   const by = new Map(grants.map((g) => [g.section, g]));
@@ -30,7 +31,7 @@ function normalise(grants: GrantIn[]): GrantIn[] {
   });
 }
 
-async function writeGrants(db: DbOrTx, userId: string, grants: GrantIn[]) {
+export async function writeGrants(db: DbOrTx, userId: string, grants: GrantIn[]) {
   await db.delete(userGrant).where(eq(userGrant.userId, userId));
   const rows = normalise(grants)
     .filter((g) => g.view || g.edit)
@@ -63,14 +64,28 @@ async function assertAdminRemains(db: DbOrTx) {
   if (rows.length === 0) throw new HttpError(409, 'At least one active user must keep Edit access to Users and access');
 }
 
+/** A branch admin (RUL-131) may change only the people of their own branch, never an all-branches user. */
+async function assertSameBranch(db: DbOrTx, me: { allBranches?: boolean; branchId: string }, id: string) {
+  if (me.allBranches || !(await ruleValues(db)).on('RUL-131', true)) return;
+  const [u] = await db.select({ branchId: appUser.branchId, allBranches: appUser.allBranches }).from(appUser).where(eq(appUser.id, id));
+  if (u && (u.branchId !== me.branchId || u.allBranches)) throw new HttpError(403, 'You can change only the people of your own branch');
+}
+
 export function userRoutes(app: FastifyInstance, ctx: AppContext) {
   app.get('/api/access/sections', async () => ({ sections: ACCESS_SECTIONS }));
   app.get('/api/access/templates', async () => ({
     templates: ROLE_TEMPLATES.map((t) => ({ code: t.code, name: t.name, grants: templateGrants(t) })),
   }));
 
-  app.get('/api/users', { preHandler: requireAccess(SECTION.users, 'view') }, async () => {
-    const users = await ctx.db.select({ id: appUser.id }).from(appUser).orderBy(asc(appUser.displayName));
+  app.get('/api/users', { preHandler: requireAccess(SECTION.users, 'view') }, async (req) => {
+    const me = req.user!;
+    // a branch admin sees only the people of their own branch (RUL-131); people with no login are in Z1
+    const limited = !me.allBranches && (await ruleValues(ctx.db)).on('RUL-131', true);
+    const users = await ctx.db
+      .select({ id: appUser.id })
+      .from(appUser)
+      .where(and(eq(appUser.loginEnabled, true), limited ? eq(appUser.branchId, me.branchId) : undefined))
+      .orderBy(asc(appUser.displayName));
     return { users: await Promise.all(users.map((u) => summary(ctx.db, u.id))) };
   });
 
@@ -106,6 +121,7 @@ export function userRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.patch<{ Params: { id: string } }>('/api/users/:id', { preHandler: requireAccess(SECTION.users, 'edit') }, async (req) => {
+    await assertSameBranch(ctx.db, req.user!, req.params.id);
     const body = parse(UpdateUserRequest, req.body);
     const id = req.params.id;
     const passwordHash = body.password ? await hashPassword(body.password) : undefined;
@@ -137,6 +153,7 @@ export function userRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   app.put<{ Params: { id: string } }>('/api/users/:id/grants', { preHandler: requireAccess(SECTION.users, 'edit') }, async (req) => {
+    await assertSameBranch(ctx.db, req.user!, req.params.id);
     const body = parse(SetGrantsRequest, req.body);
     const id = req.params.id;
     return ctx.db.transaction(async (tx) => {
