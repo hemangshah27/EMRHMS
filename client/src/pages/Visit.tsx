@@ -942,7 +942,7 @@ function IcdPick({ values, value, editable, onPick }: { values: Val[]; value: st
   const hits = !icd ? [] : q.trim() ? icd.search(q) : suggestion ? icd.block(suggestion) : [];
   return (
     <span className="search-pick">
-      <input value={q} placeholder="ICD-10 code or words" onFocus={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      <input value={q} placeholder="ICD-10 code or words" onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))} onBlur={() => setTimeout(() => setOpen(false), 150)} />
       {open && hits.length > 0 && (
         <ul className="dropdown">
           {hits.map((h) => (

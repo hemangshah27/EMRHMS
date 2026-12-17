@@ -215,13 +215,15 @@ export function ChipPicker({ opts, picked, onChange, disabled, normal }: { opts:
       ))}
       {!disabled && (
         <span className="picker">
-          <input value={q} placeholder={picked.length ? '+ add' : 'pick or type'} onFocus={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))}
+          <input value={q} placeholder={picked.length ? '+ add' : 'pick or type'} onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && list[0]) {
                 onChange(addFinding(picked, list[0].code, normal));
                 setQ('');
               }
               if (e.key === 'Escape') setOpen(false);
+              // the box keeps the cursor after a pick: arrow down opens the list again
+              else if (e.key === 'ArrowDown' && !open) (e.preventDefault(), setOpen(true));
             }}
           />
           {open && list.length > 0 && (
