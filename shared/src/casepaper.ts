@@ -28,8 +28,10 @@ export type FieldKind =
 export interface FieldUse {
   field: string;
   kind: FieldKind;
-  /** Show RE / LE / BE next to the value. */
+  /** Show RE / LE / BE next to the value (eye modules on). */
   eye?: boolean;
+  /** Body site and side column (VIS-03): shown when the eye module is off (RUL-092), or also in eye clinics (RUL-093). */
+  site?: boolean;
   label?: string;
   /** Faint help text inside the box, e.g. "how long, e.g. 3 days". */
   hint?: string;
@@ -69,7 +71,8 @@ export const CASE_PAPER: SectionLayout[] = [
         bunch: 'Common complaints',
         parts: [
           { field: 'VIS-02', kind: 'search', eye: true, hint: 'complaint, e.g. blurred vision' },
-          { field: 'VIS-04', kind: 'one', label: 'Since', hint: 'how long' },
+          { field: 'VIS-03', kind: 'one', label: 'Site', hint: 'where', site: true },
+          { field: 'VIS-04', kind: 'number-unit', label: 'Since', hint: 'how long' },
           { field: 'VIS-05', kind: 'one', label: 'Frequency', hint: 'how often' },
           { field: 'VIS-06', kind: 'one', label: 'Severity', hint: 'how bad' },
         ],

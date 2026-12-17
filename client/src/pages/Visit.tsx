@@ -35,7 +35,7 @@ import { CaseToolsContext, DraftBar, LockBar, LockContext, SectionToolbar, entri
 import { useKeyAction, useSelectPatient } from '../keys';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
-const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string }>({ groups: [], ranges: {}, quick: [], canPin: false });
+const CaseLists = createContext<{ groups: OptionGroup[]; ranges: Record<string, ValueRange[]>; quick: QuickGroup[]; canPin: boolean; canArrange?: boolean; userId?: string; modules?: string[]; firsts?: Record<string, { codes: string[]; specialty: string[] }> }>({ groups: [], ranges: {}, quick: [], canPin: false });
 
 export type Val = { field: string; eye?: string | null; code?: string | null; num?: string | null; text?: string | null; unit?: string | null };
 type Entry = { entryId: string | null; group: number | 'main'; values: Val[] };
@@ -177,7 +177,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
   );
 
   const ctxValue = { age: ageOn(patient.dob, visit.visitDate), scales: wl.data?.scales ?? [], workups: wl.data?.workups ?? [] };
-  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id };
+  const caseLists = { groups: lists.data.groups ?? [], ranges: lists.data.ranges ?? {}, quick: quick.data?.groups ?? [], canPin: canEdit(me, SECTION.examination), canArrange: [SECTION.registration, SECTION.visionRefraction, SECTION.examination, SECTION.diagnosisRx].some((x) => canEdit(me, x)), userId: me.id, modules: lists.data.modules, firsts: lists.data.firsts };
   const panel = assist.data ? (
     <AssistPanel visitId={visit.id} patientId={visit.patientId} data={assist.data} observations={d.data.observations} workups={wl.data?.workups ?? []} canDecide={canEdit(me, SECTION.diagnosisRx) && visit.status !== VISIT_STATUS.cancelled} onChanged={refresh} />
   ) : null;
@@ -468,7 +468,13 @@ function RepeatEditor(props: {
   onAdd: (values: Val[]) => void;
   onRemove: (i: number) => void;
 }) {
-  const { group, rows, opts, fieldNames, editable } = props;
+  const { rows, opts, fieldNames, editable } = props;
+  const { modules } = useContext(CaseLists);
+  const rules = useRules();
+  // body site column (VIS-03): CORE clinics (RUL-092); eye clinics keep RE / LE / BE unless RUL-093
+  const eyeOn = !!modules?.includes('OPH');
+  const siteOn = rules.on('RUL-092', true) && (!eyeOn || rules.on('RUL-093'));
+  const group = siteOn ? props.group : { ...props.group, parts: props.group.parts.filter((p) => !p.site) };
   const tableRef = useRef<HTMLTableElement>(null);
   const pending = useRef<{ row: number; col: number } | null>(null);
   const lastKey = useRef(0);
@@ -672,15 +678,53 @@ function FamilyCard(props: Omit<Parameters<typeof FamilyEditor>[0], 'order'>) {
   return <FamilyEditor {...props} order={quick.filter((g) => g.field === 'HX-03').flatMap((g) => g.options)} />;
 }
 
+/** A small number box: type it, or point and turn the wheel (1 a step, from 0 to 999). */
+function NumWheel({ value, onChange, disabled }: { value: string; onChange: (v: string) => void; disabled?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const live = useRef({ value, onChange });
+  live.current = { value, onChange };
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (el.disabled || e.deltaY === 0) return;
+      e.preventDefault();
+      el.focus({ preventScroll: true });
+      const n = Math.min(999, Math.max(0, (Number(live.current.value) || 0) + (e.deltaY < 0 ? 1 : -1)));
+      live.current.onChange(n ? String(n) : '');
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
+  return (
+    <input
+      ref={ref}
+      className="num since-num"
+      disabled={disabled}
+      inputMode="numeric"
+      placeholder="no."
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+    />
+  );
+}
+
 export function FieldInput({ use, values, opts, editable, onChange, compact }: { use: FieldUse; values: Val[]; opts: Opt[]; editable: boolean; onChange: (v: Val[]) => void; compact?: boolean }) {
-  const { groups, ranges, quick, canPin } = useContext(CaseLists);
+  const { groups: allGroups, ranges, quick, canPin, modules, firsts } = useContext(CaseLists);
+  const rules = useRules();
+  // specialty defaults: every option stays; the specialty's usual ones come first (a top group, or the top of a list)
+  const first = firsts?.[use.field];
+  const groups = first?.codes.length && allGroups.some((g) => g.field === use.field) ? [{ code: `first-${use.field}`, field: use.field, group: `Common in ${first.specialty.join(' / ')}`, many: allGroups.some((g) => g.field === use.field && g.many), options: first.codes }, ...allGroups] : allGroups;
+  if (first?.codes.length) opts = [...first.codes.map((c) => opts.find((o) => o.code === c)).filter((o): o is Opt => !!o), ...opts.filter((o) => !first.codes.includes(o.code))];
+  // Since as a number + unit (RUL-091); Off: one pick list as before
+  if (use.kind === 'number-unit' && use.field === 'VIS-04' && !rules.on('RUL-091', true)) use = { ...use, kind: 'one' };
   const isGrade = use.kind === 'grade';
   const mine = values.filter((v) => (isGrade ? /^GR-\d+$/.test(v.field) : v.field === use.field));
   const others = values.filter((v) => !(isGrade ? /^GR-\d+$/.test(v.field) : v.field === use.field));
   const fieldGroups = groups.filter((g) => g.field === use.field);
   const put = (vals: Val[]) => onChange([...others, ...vals]);
   const eye = mine[0]?.eye ?? null;
-  const eyeSel = use.eye ? (
+  const eyeSel = use.eye && (!modules || modules.includes('OPH') || modules.includes('OPT')) ? (
     <select className={`eye ${eye ? '' : 'hinted'}`} disabled={!editable} value={eye ?? ''} onChange={(e) => put(mine.map((v) => ({ ...v, eye: e.target.value || null })))}>
       <option value="">eye</option>
       {EYES.map((x) => (
@@ -689,10 +733,23 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
     </select>
   ) : null;
 
+  if (use.kind === 'number-unit' && fieldGroups.length) {
+    // number first, then the unit from grouped picks; a unit "without a number" (just now, since birth) clears it
+    const v0 = mine[0];
+    const noNumber = new Set(fieldGroups.filter((g) => /without/i.test(g.group)).flatMap((g) => g.options));
+    const unitOpts = opts.filter((o) => fieldGroups.some((g) => g.options.includes(o.code)));
+    const setVal = (num: string | null, code: string | null) => put(num || code ? [{ field: use.field, num: code && noNumber.has(code) ? null : num, code }] : []);
+    return (
+      <span className="row tight since">
+        <NumWheel disabled={!editable || (!!v0?.code && noNumber.has(v0.code))} value={v0?.num ?? ''} onChange={(n) => setVal(n || null, v0?.code ?? null)} />
+        <GroupedPick single hint={use.hint} opts={unitOpts} groups={fieldGroups} picked={v0?.code ? [v0.code] : []} disabled={!editable} onChange={(codes) => setVal(v0?.num ?? null, codes[0] ?? null)} />
+      </span>
+    );
+  }
   if ((use.kind === 'one' || use.kind === 'many') && fieldGroups.length) {
     return (
       <span className="row tight">
-        <GroupedPick opts={opts} groups={fieldGroups} picked={mine.map((v) => v.code!).filter(Boolean)} disabled={!editable} onChange={(codes) => put(codes.map((c) => ({ field: use.field, code: c, eye })))} />
+        <GroupedPick hint={use.hint} opts={opts} groups={fieldGroups} picked={mine.map((v) => v.code!).filter(Boolean)} disabled={!editable} onChange={(codes) => put(codes.map((c) => ({ field: use.field, code: c, eye })))} />
         {eyeSel}
       </span>
     );

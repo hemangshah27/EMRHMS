@@ -5,6 +5,7 @@ import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, masterField, masterItem, masterModule, masterOption, observation, userGrant } from '../db/schema.js';
 import { HttpError, requireLogin } from '../http.js';
+import { countryCodes, payerFields } from '../core/contact.js';
 
 /** Active users who may edit diagnosis and prescription (the clinic's doctors). */
 export async function doctorList(db: DbOrTx) {
@@ -109,7 +110,23 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       if (!code || n('From') == null || n('To') == null || n('Step') == null) continue;
       (ranges[code] ??= []).push({ from: n('From')!, to: n('To')!, step: n('Step')!, unit: (d['Unit'] as string) ?? null, usual: (d['Usual range'] as string) ?? null, normal: n('Normal (start value)'), name: String(d['Value'] ?? code) });
     }
-    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), ranges };
+    // specialty defaults (CORE "Specialty defaults"): options shown first for the specialties switched on, in row order
+    const spRows = await ctx.db
+      .select({ data: masterItem.data })
+      .from(masterItem)
+      .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Specialty defaults')))
+      .orderBy(asc(masterItem.rowNo));
+    const firsts: Record<string, { codes: string[]; specialty: string[] }> = {};
+    for (const r of spRows) {
+      const d = r.data as Record<string, unknown>;
+      const mod = String(d['Specialty module'] ?? '');
+      const field = String(d['Field code'] ?? '');
+      if (!field || !modules.includes(mod)) continue;
+      const f = (firsts[field] ??= { codes: [], specialty: [] });
+      for (const c of String(d['Shown first (option codes, in order)'] ?? '').split(/[,\s]+/)) if (/^[A-Z]+-\d+-\d+$/.test(c) && !f.codes.includes(c)) f.codes.push(c);
+      f.specialty.push(String(d['Specialty'] ?? mod));
+    }
+    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), ranges, firsts };
   });
 
   /**
@@ -250,6 +267,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
         .orderBy(asc(masterOption.optionCode));
     // Doctors: active users who may edit diagnosis and prescription.
     const doctors = await doctorList(ctx.db);
+    const payers = await payerFields(ctx.db);
     return {
       referralTypes: await coreList(ctx.db, 'RFT'),
       payerTypes: await coreList(ctx.db, 'PAY'),
@@ -266,6 +284,10 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       visitCancelReasons: await formList(ctx.db, 'VCX'),
       billCancelReasons: await formList(ctx.db, 'BCX'),
       familyRelations: await formList(ctx.db, 'FRL'),
+      // new patient (R2): country picker (RUL-087) and payer details (RUL-089) with their pick lists
+      countryCodes: await countryCodes(ctx.db),
+      payerFields: payers,
+      payerLists: Object.fromEntries(await Promise.all([...new Set(payers.map((f) => f.list).filter((l): l is string => !!l))].map(async (l) => [l, await formList(ctx.db, l)] as const))),
       doctors,
     };
   });

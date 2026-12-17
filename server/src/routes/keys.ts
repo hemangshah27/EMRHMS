@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { SECTION } from '@avc/shared';
+import { SECTION, phoneRule } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, masterItem, masterOption, observation, organisation, patient, visit } from '../db/schema.js';
@@ -9,6 +9,7 @@ import { HttpError, actorOf, parse, requireAny, requireLogin } from '../http.js'
 import { logActivity } from '../audit/log.js';
 import { getSetting } from './settings.js';
 import { ruleValues } from './rules.js';
+import { countryCodes } from '../core/contact.js';
 
 export const F_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'] as const;
 
@@ -171,8 +172,22 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
       // registration check (RUL-004) or follow-up
       const template = req.query.kind === 'register' ? 'MSG-03' : due ? 'MSG-01' : 'MSG-02';
       const text = fill(tpl(template)).replace(/\{patientNo\}/g, p.patientNo);
-      const cc = (await ruleValues(ctx.db)).num('RUL-003', 91);
-      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: waNumber(p.mobile ?? p.altMobile, cc), visitId: v?.id ?? null, followUp, dueDate: due, template, text };
+      const rules = await ruleValues(ctx.db);
+      const cc = rules.num('RUL-003', 91);
+      // each number with its own country (RUL-087); a landline (WhatsApp No) is skipped for the other number
+      const countries = await countryCodes(ctx.db);
+      const wa = [
+        [p.mobile, p.mobileCc],
+        [p.altMobile, p.altMobileCc],
+      ]
+        .map(([num, ccode]) => {
+          if (!num) return null;
+          const r = phoneRule(ccode, countries, cc, rules.num('RUL-002', 10));
+          if (!r.whatsapp) return null;
+          return r.dial === String(cc) ? waNumber(num, cc) : `${r.dial}${num}`.replace(/\D/g, '');
+        })
+        .find(Boolean);
+      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: wa ?? null, visitId: v?.id ?? null, followUp, dueDate: due, template, text };
     },
   );
 }

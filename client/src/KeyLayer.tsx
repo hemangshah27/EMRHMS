@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { F_KEYS, SHORT, getSelected, openFollowUpMessage, say, screenHandles, setPending, useNote, useSelected, type KeysReply } from './keys';
 import { codeOf } from './screens';
+import { useRules } from './lists';
+import { setDatePartsRule } from './wheel';
 
 export function useKeys() {
   return useQuery({ queryKey: ['keys'], queryFn: () => api<KeysReply>('/api/keys'), staleTime: 10 * 60_000 });
@@ -39,6 +41,9 @@ export function KeyLayer({ links, onSwitchUser }: { links: { to: string; label: 
   const keys = useKeys();
   const sel = useSelected();
   const note = useNote();
+  const rules = useRules();
+  // RUL-088: the wheel changes only the day, month or year under the pointer
+  useEffect(() => setDatePartsRule(rules.on('RUL-088', true)), [rules.data]);
   const live = useRef({ keys: keys.data, links, loc: loc.pathname });
   live.current = { keys: keys.data, links, loc: loc.pathname };
 

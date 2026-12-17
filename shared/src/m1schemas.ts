@@ -15,7 +15,7 @@ export const Mobile = z
   .string()
   .trim()
   .transform((v) => v.replace(/[\s-]/g, ''))
-  .refine((v) => v === '' || /^(\+?91)?[6-9]\d{9}$/.test(v) || /^\+?\d{8,15}$/.test(v), 'Mobile number looks wrong');
+  .refine((v) => v === '' || /^(\+?91)?[6-9]\d{9}$/.test(v) || /^\+?\d{6,15}$/.test(v), 'Mobile number looks wrong');
 
 export const PatientInput = z
   .object({
@@ -31,12 +31,17 @@ export const PatientInput = z
     ageYears: z.number().int().min(0).max(125).optional().nullable(),
     mobile: Mobile.optional().nullable(),
     altMobile: Mobile.optional().nullable(),
+    /** Country of each number (CORE "Country codes" CCD-xx, RUL-087); empty = the clinic's default country. */
+    mobileCc: code.optional().nullable(),
+    altMobileCc: code.optional().nullable(),
     address: optText(500),
     city: optText(100),
     bloodGroup: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']).optional().nullable(),
     referralType: code.optional().nullable(),
     referredBy: optText(200),
     payerType: code.optional().nullable(),
+    /** Payer details (RUL-089): CORE "Payer details" field key -> value. */
+    payerDetails: z.record(z.string().regex(/^[a-zA-Z]{2,30}$/), z.string().trim().max(200)).optional().nullable(),
     /** Occupations (OCC-xx, the clinic's own OCC-Lxx) and, for drivers, what they drive (OCV-xx); several allowed. */
     occupation: z.array(code).max(12).optional().nullable(),
     allergies: optText(500),

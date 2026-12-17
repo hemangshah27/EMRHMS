@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, errorText } from '../api';
-import { useRules, type ScreenRule } from '../lists';
+import { useCoreLists, useRules, type ScreenRule } from '../lists';
 import { nameOfCode } from '../screens';
 
 /**
@@ -11,6 +11,8 @@ import { nameOfCode } from '../screens';
 export function RulesCard({ editable }: { editable: boolean }) {
   const qc = useQueryClient();
   const rules = useRules();
+  const lists = useCoreLists();
+  const countries = (lists.data?.countryCodes ?? []).filter((c) => c.dial && c.whatsapp);
   const [draft, setDraft] = useState<Record<string, boolean | number>>({});
   const [msg, setMsg] = useState('');
   useEffect(() => {
@@ -44,6 +46,28 @@ export function RulesCard({ editable }: { editable: boolean }) {
                   <input type="checkbox" disabled={!editable} checked={draft[r.code] === true} onChange={(e) => setDraft({ ...draft, [r.code]: e.target.checked })} />
                   <span>
                     <span className="muted small">{r.field}:</span> {r.rule}
+                  </span>
+                </label>
+              ) : r.code === 'RUL-003' && countries.length ? (
+                // default country: picked by name (CORE "Country codes"); its digits go into RUL-002
+                <label className="check">
+                  <select
+                    disabled={!editable}
+                    value={String(draft[r.code] ?? '')}
+                    onChange={(e) => {
+                      const c = countries.find((x) => x.dial === e.target.value);
+                      setDraft({ ...draft, 'RUL-003': Number(e.target.value), ...(c ? { 'RUL-002': c.min } : {}) });
+                    }}
+                  >
+                    {!countries.some((c) => c.dial === String(draft[r.code])) && <option value={String(draft[r.code] ?? '')}>+{String(draft[r.code] ?? '')}</option>}
+                    {countries.map((c) => (
+                      <option key={c.code} value={c.dial}>
+                        {c.country} +{c.dial}
+                      </option>
+                    ))}
+                  </select>
+                  <span>
+                    <span className="muted small">{r.field}:</span> Default country for phone numbers (sets the digits in RUL-002 too)
                   </span>
                 </label>
               ) : (
