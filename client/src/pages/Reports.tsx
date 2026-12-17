@@ -27,8 +27,9 @@ export function ReportsPage({ me }: { me: SessionUser }) {
         { id: 'timeline', title: 'Patient time and waiting', node: <TimelineReport /> },
         { id: 'recall', title: 'Recall list', node: <RecallList me={me} /> },
         { id: 'occupation', title: 'Patients by occupation', node: <OccupationReport /> },
+        { id: 'referrals', title: 'Referral sources', node: <ReferralReport /> },
       ]}
-      defaultLayout={{ cols: [{ w: 1, boxes: ['day', 'timeline', 'recall', 'occupation'] }] }}
+      defaultLayout={{ cols: [{ w: 1, boxes: ['day', 'timeline', 'recall', 'occupation', 'referrals'] }] }}
     />
   );
 }
@@ -607,6 +608,77 @@ function TimelineReport() {
           {d.summary.patients === 0 && <p className="muted">No visits in these dates.</p>}
         </>
       )}
+    </div>
+  );
+}
+
+type RefRow = { month: string; source: string | null; sourceName: string | null; referredBy: string | null; patients: number };
+
+/** Referral sources (RPT-37): new patients by who referred them, month by month. */
+function ReferralReport() {
+  const today = new Date();
+  const start = new Date(today.getFullYear(), today.getMonth() - 2, 1);
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const [from, setFrom] = useState(iso(start));
+  const [to, setTo] = useState(iso(today));
+  const r = useQuery({ queryKey: ['report-referrals', from, to], queryFn: () => api<{ rows: RefRow[] }>(`/api/reports/referrals?from=${from}&to=${to}`) });
+  const rows = r.data?.rows ?? [];
+  const bySource = new Map<string, number>();
+  for (const x of rows) bySource.set(x.sourceName ?? 'Not asked', (bySource.get(x.sourceName ?? 'Not asked') ?? 0) + x.patients);
+  const total = rows.reduce((s, x) => s + x.patients, 0);
+  const exportCsv = () => {
+    const lines = [['Month', 'Source', 'Referred by', 'New patients'], ...rows.map((x) => [x.month, x.sourceName ?? '', x.referredBy ?? '', x.patients])].map((l) => l.map(csvCell).join(','));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `referral-sources-${from}-to-${to}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <div className="card">
+      <div className="row between wrap">
+        <h2>Referral sources</h2>
+        <div className="row wrap">
+          <label className="inline">
+            From <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="inline">
+            to <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          </label>
+          <button onClick={exportCsv} disabled={!rows.length}>
+            Export (Excel / CSV)
+          </button>
+        </div>
+      </div>
+      <p className="muted small">New patients registered in the period, by who referred them (asked at registration).</p>
+      <div className="chips">
+        {[...bySource.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => (
+          <span key={k} className="chip">
+            {k}: <strong>{n}</strong> {total ? `(${Math.round((n * 100) / total)}%)` : ''}
+          </span>
+        ))}
+      </div>
+      <table className="data small">
+        <thead>
+          <tr>
+            <th>Month</th>
+            <th>Source</th>
+            <th>Referred by</th>
+            <th>New patients</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((x, n) => (
+            <tr key={n}>
+              <td>{x.month}</td>
+              <td>{x.sourceName ?? <span className="muted">not asked</span>}</td>
+              <td>{x.referredBy ?? ''}</td>
+              <td>{x.patients}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

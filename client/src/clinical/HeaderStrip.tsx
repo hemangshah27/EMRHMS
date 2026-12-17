@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { TREND_BY_CODE } from '@avc/shared';
 import { api, errorText } from '../api';
 import type { ActiveDx, History, HistoryFlag } from './hooks';
+import { useRules } from '../lists';
 
 const short = (d: string) => {
   const [y, m, dd] = d.split('-');
@@ -51,16 +52,19 @@ function DxChip({ d, onClick }: { d: ActiveDx; onClick: () => void }) {
 export function HeaderStrip({ patientId, h, canClear, onChanged }: { patientId: string; h: History; canClear: boolean; onChanged: () => void }) {
   const nav = useNavigate();
   const [more, setMore] = useState(false);
+  // the allergy is in the red banner above when RUL-038 is on
+  const banner = useRules().on('RUL-038', true);
+  const alerts = banner ? h.alerts.filter((a) => !a.startsWith('Allergy:')) : h.alerts;
   const trend = (param?: string) => nav(`/patients/${patientId}/history?tab=trends${param ? `&param=${param}` : ''}`);
   const flags = [...h.flags].sort((a, b) => Number(b.abnormal && !b.cleared) - Number(a.abnormal && !a.cleared) || b.date.localeCompare(a.date));
   const bad = flags.filter((f) => f.abnormal && !f.cleared);
   const shownDx = h.diagnoses.slice(0, 3);
   const shownFlags = bad.slice(0, 4);
   const hidden = h.diagnoses.length - shownDx.length + flags.length - shownFlags.length;
-  if (!h.diagnoses.length && !flags.length && !h.pending.length && !h.alerts.length && !h.lastVisit) return null;
+  if (!h.diagnoses.length && !flags.length && !h.pending.length && !alerts.length && !h.lastVisit) return null;
   return (
     <div className="hdr-strip">
-      {h.alerts.map((a) => (
+      {alerts.map((a) => (
         <span key={a} className="hdr-chip alert">
           ⚠ {a}
         </span>

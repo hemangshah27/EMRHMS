@@ -96,8 +96,8 @@ PR 7 holds everything above. The rest goes in later PRs, in this order. Every it
 | PR | Items | Status |
 |---|---|---|
 | A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | Built |
-| A2. Full width | Full-width screens, boxes each user can arrange and lock (RUL-021), two-line case paper header, eye status ticks | PR 8 |
-| B. Front desk | Quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, large text / high contrast, one-box search across names, mobiles, bills and diagnoses (with Ctrl+K), mobile number change history, allergy / high-risk red banner on every screen and print, Report a problem button (screenshot + screen code + patient) | To do |
+| A2. Full width | Full-width screens, boxes each user can arrange and lock (RUL-021), two-line case paper header, eye status ticks | Built |
+| B. Front desk | Quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, one-box search across names, mobiles, bills and diagnoses (with Ctrl+K), mobile number change history, allergy / high-risk red banner on every screen and print, Report a problem button (screenshot + screen code + patient). Large text / high contrast moved to the display plan (Z8). QR token moved to the token plan | Built (PR 10) |
 | C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit, price list with effective dates (old bills keep old rates) | To do |
 | D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area, doctor leave / holiday calendar that blocks and moves bookings, patient visit summary in their language (print / WhatsApp) | To do |
 | E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients, on-screen signature for consent and registration, full record PDF export for the patient, opening / closing daily checklist | To do |
@@ -129,3 +129,22 @@ Screens now use the whole width; the new patient form spreads into 4 or 6 column
 G2 Reports), drag a box by its blue bar into another column or place (or use ◀ ▲ ▼ ▶), pick 1 to 4 columns and
 widen or narrow each (− +), then **🔒 Lock**. The arrangement is saved on the server for that user and follows
 them to any PC; **Default** puts the screen back. Switched by RUL-021. More screens get boxes as they are built.
+
+## Front desk (PR B, 17 Dec)
+
+Every item has its tick in Settings > Rules (Z2). Rule codes RUL-036..039 and RUL-069..074 (RUL-032..035 belong to the vitals work, 022..031 to the display plan, 040..068 to the token plan; module-index "Reserved codes").
+
+| Item | Where | Rule |
+|---|---|---|
+| Red banner: allergies and a new "High-risk note" (e.g. on blood thinners, one-eyed) | R7 patient page, O1 case paper header, B1 new bill, ⚠ mark on R1 queue rows, every print (boxed) | RUL-038 |
+| Staff notes on a patient: add on the patient page; open notes show as yellow lines on the case paper and bill, 📝 on the queue row, "Done" clears | R7, O1, B1, R1 | RUL-036 |
+| Mobile number history: old number, new number, who, when; search finds a patient by an old number | R7 (under the mobile), Ctrl+K | RUL-037 |
+| One search box, Ctrl+K or 🔍 in the top bar: names (also Hindi / Gujarati), mobiles, patient IDs, old IDs, bill numbers, diagnoses (name, ICD-10 or written), plus every screen and F-key action. ↑ ↓ Enter, Esc | every screen | RUL-039 |
+| Favourites: ☆ on a screen or action in the search box; starred ones show in the top bar, per user | top bar | RUL-072 |
+| ⚑ Problem: takes a picture of the screen, then asks what went wrong; sends screen code, PC name and the selected patient to the admin. Admin sees, opens the picture, replies and closes | Z5 Activity log, "Problems reported" | RUL-069 |
+| ↻ Re-visit: one click adds a returning patient to today's queue with the last doctor and reasons | R2 patient list rows, R7 | RUL-070 |
+| Doctor's day planner: hour by hour, booked patients, walk-ins, minutes still free; click a free hour to fill the booking time | R3 Appointments | RUL-071 |
+| Name in Hindi / Gujarati box (already searched by every search) | R2 | RUL-073 |
+| "Who referred" source and name at registration; report RPT-37 "Referral sources" by month, with CSV | R2, G2 Reports | RUL-074 |
+
+Database: migration 0015_front_desk (patient.risk_note, app_user.favourites, tables patient_note, patient_mobile_change, problem_report).
