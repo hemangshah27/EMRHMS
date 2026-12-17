@@ -4,8 +4,8 @@
  * Every user gets a grid of sections with a View and an Edit box. Templates fill the grid
  * in one click and can then be adjusted per user. Checks run on the server for every request.
  *
- * Section codes use the ACS prefix (owned by CORE). They are permanent like every master code.
- * TODO(masters): register prefix ACS against CORE in module-index.xlsx "Prefix register".
+ * Section codes use the ACS prefix (owned by CORE). They are permanent like every master code and are listed in
+ * CORE "Access sections" (ACS-01..14, registered in module-index.xlsx). Keep the two the same.
  */
 export type AccessAction = 'view' | 'edit';
 
