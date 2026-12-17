@@ -110,7 +110,23 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       if (!code || n('From') == null || n('To') == null || n('Step') == null) continue;
       (ranges[code] ??= []).push({ from: n('From')!, to: n('To')!, step: n('Step')!, unit: (d['Unit'] as string) ?? null, usual: (d['Usual range'] as string) ?? null, normal: n('Normal (start value)'), name: String(d['Value'] ?? code) });
     }
-    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), ranges };
+    // specialty defaults (CORE "Specialty defaults"): options shown first for the specialties switched on, in row order
+    const spRows = await ctx.db
+      .select({ data: masterItem.data })
+      .from(masterItem)
+      .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Specialty defaults')))
+      .orderBy(asc(masterItem.rowNo));
+    const firsts: Record<string, { codes: string[]; specialty: string[] }> = {};
+    for (const r of spRows) {
+      const d = r.data as Record<string, unknown>;
+      const mod = String(d['Specialty module'] ?? '');
+      const field = String(d['Field code'] ?? '');
+      if (!field || !modules.includes(mod)) continue;
+      const f = (firsts[field] ??= { codes: [], specialty: [] });
+      for (const c of String(d['Shown first (option codes, in order)'] ?? '').split(/[,\s]+/)) if (/^[A-Z]+-\d+-\d+$/.test(c) && !f.codes.includes(c)) f.codes.push(c);
+      f.specialty.push(String(d['Specialty'] ?? mod));
+    }
+    return { layout: CASE_PAPER, fields, options, modules, groups: await optionGroups(ctx.db), ranges, firsts };
   });
 
   /**

@@ -723,3 +723,5 @@ button.revisit { white-space: nowrap; }
 .payer-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.4rem 0.8rem; padding: 0.45rem 0.6rem; border: 1px dashed #b9d3db; border-radius: 6px; background: #f6fafb; }
 .payer-boxes label { display: flex; flex-direction: column; font-size: 0.85rem; }
 .payer-line .muted.small { margin-left: 0.1rem; }
+/* complaint lines (O1, 17 Dec 2026): Since = number then unit (RUL-091) */
+.since .since-num { width: 3.2rem; text-align: center; }

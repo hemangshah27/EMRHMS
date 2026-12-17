@@ -46,6 +46,8 @@ export type CasePaperLists = {
   /** Option groups (CORE "Option groups"): severity | grade | course | location ... */
   groups?: { code: string; field: string; group: string; many: boolean; options: string[] }[];
   /** Vital ranges by option code (CORE "Value ranges"). */
+  /** Specialty defaults (CORE "Specialty defaults"): options shown first for the specialties switched on. */
+  firsts?: Record<string, { codes: string[]; specialty: string[] }>;
   ranges?: Record<string, { from: number; to: number; step: number; unit: string | null; usual: string | null; normal: number | null; name: string }[]>;
 };
 

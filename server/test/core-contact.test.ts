@@ -86,3 +86,27 @@ describe('payer details', () => {
     await setRules({ 'RUL-090': false });
   });
 });
+
+describe('complaint lines', () => {
+  it('serves Since / Frequency / Site groups and the specialty defaults of the modules switched on', async () => {
+    const l = (await call('GET', '/api/lists/casepaper')).json();
+    const groups = l.groups.filter((g: { field: string }) => g.field === 'VIS-04').map((g: { group: string }) => g.group);
+    expect(groups).toEqual(['With a number (type the number first)', 'Without a number']);
+    expect(l.groups.some((g: { field: string; group: string }) => g.field === 'VIS-03' && g.group === 'Head and neck')).toBe(true);
+    expect(l.options.find((o: { code: string }) => o.code === 'VIS-04-001').label).toBe('Days');
+    if (l.modules.includes('OPH')) expect(l.firsts['VIS-03'].codes[0]).toBe('VIS-03-009');
+    expect(l.firsts['VIS-03']?.specialty ?? []).not.toContain('ENT (planned)');
+  });
+
+  it('saves a complaint with its site and Since as number + unit', async () => {
+    const reg = (await call('POST', '/api/patients', { patient: { name: 'Since Line', sex: 'M', ageYears: 30 }, consent: true, startVisit: {} })).json();
+    const vid = reg.visit.id;
+    const r = await call('PUT', `/api/visits/${vid}/sections/VIS`, {
+      entries: [{ values: [{ field: 'VIS-02', code: 'VIS-02-003' }, { field: 'VIS-03', code: 'VIS-03-005' }, { field: 'VIS-03', code: 'VIS-03-007' }, { field: 'VIS-04', code: 'VIS-04-001', num: '3' }] }],
+    });
+    expect(r.statusCode).toBe(200);
+    const v = (await call('GET', `/api/visits/${vid}`)).json();
+    const since = v.observations.find((o: { fieldCode: string }) => o.fieldCode === 'VIS-04');
+    expect(since).toMatchObject({ valueCode: 'VIS-04-001', valueNum: '3' });
+  });
+});
