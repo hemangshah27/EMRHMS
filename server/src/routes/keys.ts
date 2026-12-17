@@ -74,6 +74,12 @@ export function waNumber(mobile: string | null | undefined, cc = 91): string | n
 
 const fmtDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+const SaveLayout = z.object({
+  layout: z
+    .object({ cols: z.array(z.object({ w: z.number().int().min(1).max(12), boxes: z.array(z.string().max(40)).max(30) })).min(1).max(4) })
+    .nullable(),
+});
+
 export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
   /** The actions, and this user's keys (their own, or the clinic defaults). */
   app.get('/api/keys', { preHandler: requireLogin }, async (req) => {
@@ -97,6 +103,26 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
     await ctx.db.update(appUser).set({ functionKeys: value, updatedAt: new Date() }).where(eq(appUser.id, req.user!.id));
     await logActivity(ctx.db, actorOf(req), { action: 'user.keys', entity: 'user', entityId: req.user!.id, after: value });
     return { keys: value ?? defaultKeys(await keyActions(ctx.db)), own: Boolean(value) };
+  });
+
+  /** Arranged boxes: this user's layouts, by screen code. */
+  app.get('/api/me/layouts', { preHandler: requireLogin }, async (req) => {
+    const [u] = await ctx.db.select({ layouts: appUser.layouts }).from(appUser).where(eq(appUser.id, req.user!.id));
+    const rules = await ruleValues(ctx.db);
+    return { layouts: u?.layouts ?? {}, allowed: rules.on('RUL-021', true) };
+  });
+
+  /** Save (or with layout null, reset to the default) the boxes of one screen for this user. */
+  app.put<{ Params: { screen: string } }>('/api/me/layouts/:screen', { preHandler: requireLogin }, async (req) => {
+    if (!/^[A-Z]\d{1,2}$/.test(req.params.screen)) throw new HttpError(400, 'Unknown screen');
+    if (!(await ruleValues(ctx.db)).on('RUL-021', true)) throw new HttpError(403, 'Arranging boxes is switched off (Settings > Rules RUL-021)');
+    const body = parse(SaveLayout, req.body);
+    const [u] = await ctx.db.select({ layouts: appUser.layouts }).from(appUser).where(eq(appUser.id, req.user!.id));
+    const all = { ...((u?.layouts as Record<string, unknown>) ?? {}) };
+    if (body.layout) all[req.params.screen] = body.layout;
+    else delete all[req.params.screen];
+    await ctx.db.update(appUser).set({ layouts: all, updatedAt: new Date() }).where(eq(appUser.id, req.user!.id));
+    return { layouts: all };
   });
 
   /**

@@ -59,3 +59,20 @@ describe('follow-up message', () => {
     expect(waNumber('12345')).toBeNull();
   });
 });
+
+describe('arranged boxes', () => {
+  it('saves and resets one screen for this user', async () => {
+    const t2 = await freshApp();
+    await t2.app.inject({ method: 'POST', url: '/api/setup', payload: SETUP });
+    const c = cookieFrom(await t2.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: SETUP.admin.password } }));
+    const go = (method: string, url: string, payload?: object) => t2.app.inject({ method: method as 'GET', url, headers: { cookie: c }, ...(payload ? { payload } : {}) });
+    expect((await go('GET', '/api/me/layouts')).json()).toEqual({ layouts: {}, allowed: true });
+    const l = { cols: [{ w: 3, boxes: ['patients', 'form'] }, { w: 2, boxes: ['upcoming'] }] };
+    expect((await go('PUT', '/api/me/layouts/R2', { layout: l })).statusCode).toBe(200);
+    expect((await go('GET', '/api/me/layouts')).json().layouts.R2).toEqual(l);
+    expect((await go('PUT', '/api/me/layouts/bad', { layout: l })).statusCode).toBe(400);
+    await go('PUT', '/api/me/layouts/R2', { layout: null });
+    expect((await go('GET', '/api/me/layouts')).json().layouts).toEqual({});
+    await t2.close();
+  });
+});

@@ -119,3 +119,11 @@ while the cursor is in that section:
 Copying or applying only fills the form; nothing is saved until Save. "Add" keeps what is there and fills the
 rest (repeat lines are added). Unsaved changes are kept on the PC while typing and offered back when the case
 paper is opened again (RUL-019). Templates live in table case_template and are retired, never deleted.
+
+## Full width and arranged boxes (17 Dec)
+
+Screens now use the whole width; the new patient form spreads into 4 or 6 columns as its box gets wider, so on a
+1920-wide screen R2 needs no scrolling. Each user can press **🔓 Arrange boxes** (top right of R2 Patients and
+G2 Reports), drag a box by its blue bar into another column or place (or use ◀ ▲ ▼ ▶), pick 1 to 4 columns and
+widen or narrow each (− +), then **🔒 Lock**. The arrangement is saved on the server for that user and follows
+them to any PC; **Default** puts the screen back. Switched by RUL-021. More screens get boxes as they are built.
