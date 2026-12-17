@@ -725,3 +725,8 @@ button.revisit { white-space: nowrap; }
 .payer-line .muted.small { margin-left: 0.1rem; }
 /* complaint lines (O1, 17 Dec 2026): Since = number then unit (RUL-091) */
 .since .since-num { width: 3.2rem; text-align: center; }
+/* new version ready (RUL-094) */
+.update-notice { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 0.6rem; margin: 0.3rem 0.8rem; background: #fff7e6; border-color: #f0c36d; }
+/* grouped pick: wheel / arrow highlight */
+.grouped-pop .chip.hi { outline: 2px solid var(--accent, #0b6e99); outline-offset: 1px; }
+.grouped-help { display: block; padding-top: 0.3rem; border-top: 1px solid var(--line); }

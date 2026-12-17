@@ -26,6 +26,7 @@ import { setLanguage, t } from './i18n';
 import { useIdleLock } from './useIdleLock';
 import { codeOf, screenOf } from './screens';
 import { AltLabel, KeyLayer, useKeys } from './KeyLayer';
+import { UpdateNotice } from './UpdateNotice';
 import { UndoToast } from './clinical/SectionTools';
 import { KeysPage } from './pages/Keys';
 import { CommandBar, FavouritesBar, ProblemButton, SearchButton } from './CommandBar';
@@ -173,6 +174,7 @@ function Chrome({ user }: { user: SessionUser }) {
       <KeyLayer links={links} onSwitchUser={() => void signOut()} />
       <CommandBar links={links} />
       <UndoToast />
+      <UpdateNotice />
       <main>
         <Routes>
           <Route path="/" element={<HomePage user={user} status={status.data} />} />
