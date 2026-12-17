@@ -32,6 +32,7 @@ import { KeysPage } from './pages/Keys';
 import { CommandBar, FavouritesBar, ProblemButton, SearchButton } from './CommandBar';
 import { OrgSetupPage } from './pages/OrgSetup';
 import { BranchPicker } from './BranchPicker';
+import { PrintTrail } from './PrintTrail';
 
 export function canView(user: SessionUser | null | undefined, section: string) {
   const g = user?.grants.find((x) => x.section === section);
@@ -66,6 +67,8 @@ export function App() {
 /** Print pages open in their own tab, without the menu bar. */
 function PrintRoutes() {
   return (
+    <>
+    <PrintTrail />
     <Routes>
       <Route path="/print/visit/:id" element={<PrintVisitPage />} />
       <Route path="/print/section/:id" element={<PrintSectionPage />} />
@@ -75,6 +78,7 @@ function PrintRoutes() {
       <Route path="/print/eye-rx/:id" element={<PrintEyeRxPage />} />
       <Route path="/print/glasses/:id" element={<PrintGlassesPage />} />
     </Routes>
+    </>
   );
 }
 
@@ -175,6 +179,7 @@ function Chrome({ user }: { user: SessionUser }) {
           ))}
         </nav>
       )}
+      <PrintTrail />
       <KeyLayer links={links} onSwitchUser={() => void signOut()} />
       <CommandBar links={links} />
       <UndoToast />

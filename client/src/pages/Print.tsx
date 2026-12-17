@@ -11,6 +11,7 @@ import { EyeExamPrint } from './PrintEye';
 import { LangSwitch, logPrint, usePrintWords } from '../clinical/Prints';
 import { medicinePrintRows, useMedicineCards, useMedicineSetup } from '../clinical/Medicines';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTrail } from '../PrintTrail';
 
 /**
  * Print pages: A4 case paper, A4/A5 prescription, A4/A5 bill with receipts. They open in a new
@@ -65,7 +66,19 @@ export function langLabel(label: (c: string | null) => string, lang: PrintLang, 
   return (c: string | null) => (c ? printWord(c, label(c), lang, words, c.split('-').slice(0, 2).join('-')) : '');
 }
 
-export function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDoctor?: boolean }) {
+/** "Dr" before a name unless it already has a title (Dr, Prof. Dr, Vd ...). */
+const withTitle = (name: string) => (/^(dr|prof|vd|vaidya|mr|ms|mrs|optom)\b/i.test(name) ? name : `Dr ${name}`);
+
+/** The treating doctor's own name, qualification and reg. no. (Z1 Doctors, RUL-139) over the letterhead doctor. */
+function useDoctorLetterhead(lh?: LetterheadSettings): LetterheadSettings | undefined {
+  const trail = useTrail().data;
+  const d = trail?.doctorOnPrints ? trail.doctor : null;
+  if (!lh || !d?.profile) return lh;
+  return { ...lh, doctorName: d.name, doctorQualification: d.qualification ?? lh.doctorQualification, doctorRegNo: d.registrationNo ?? lh.doctorRegNo };
+}
+
+export function Letterhead({ lh: base, showDoctor }: { lh?: LetterheadSettings; showDoctor?: boolean }) {
+  const lh = useDoctorLetterhead(base);
   if (!lh) return null;
   return (
     <header className="lh">
@@ -79,7 +92,7 @@ export function Letterhead({ lh, showDoctor }: { lh?: LetterheadSettings; showDo
       </div>
       {showDoctor && lh.doctorName && (
         <div className="lh-doc">
-          <div className="lh-name small">Dr {lh.doctorName}</div>
+          <div className="lh-name small">{withTitle(lh.doctorName)}</div>
           {lh.doctorQualification && <div>{lh.doctorQualification}</div>}
           {lh.doctorRegNo && <div>Reg. No. {lh.doctorRegNo}</div>}
         </div>
@@ -101,13 +114,14 @@ export function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
   );
 }
 
-export function Footer({ lh, sign, signWord = 'Signature' }: { lh?: LetterheadSettings; sign?: boolean; signWord?: string }) {
+export function Footer({ lh: base, sign, signWord = 'Signature' }: { lh?: LetterheadSettings; sign?: boolean; signWord?: string }) {
+  const lh = useDoctorLetterhead(base);
   return (
     <footer className="pfoot">
       {sign && (
         <div className="sign">
           <div>{signWord}</div>
-          {lh?.doctorName && <div>Dr {lh.doctorName}</div>}
+          {lh?.doctorName && <div>{withTitle(lh.doctorName)}</div>}
         </div>
       )}
       {lh?.footer && <div className="muted small">{lh.footer}</div>}

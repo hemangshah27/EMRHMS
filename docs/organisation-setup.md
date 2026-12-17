@@ -32,3 +32,13 @@ For the follow-up box: `doctorDays(db, { doctorId, branchId, from, to })` and `n
 
 Not yet: the treating doctor's own name and reg. no. on prints, and medicine standards by the doctor's own
 specialty (both read `doctor_profile` next).
+
+## Print trail (user 18 Dec 2026)
+
+Every print (case paper, prescriptions, eye prescription, glasses, estimate, bill) and every report printed from a
+screen carries, in 5 pt type in the page margins, repeated on every page (RUL-138, `client/src/PrintTrail.tsx`,
+`GET /api/print/trail`): top left organisation (legal name), head, branch and code, reg. no., GSTIN; top right who
+printed it (name, username, designation from Z1 Staff / Doctor / Owner), PC name, date and time; bottom left what it
+is (patient ID, visit date and number, bill no.) and the responsible doctor (name, qualification, reg. no., council,
+department); bottom right "Page X of Y". Table header rows repeat on each page. The letterhead and signature show the
+treating doctor's own details from Z1 Doctors (RUL-139) instead of the single letterhead doctor.

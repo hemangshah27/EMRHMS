@@ -163,4 +163,17 @@ describe('organisation setup', () => {
     expect((await call('POST', '/api/appointments', { name: 'D', doctorId: visiting, startAt: new Date(`${sat}T18:00:00`).toISOString(), minutes: 10 })).statusCode).toBe(200);
     await call('PUT', '/api/rules', { values: { 'RUL-133': true } });
   });
+
+  it('gives the print trail: organisation, branch, responsible doctor, who printed', async () => {
+    const t1 = (await call('GET', '/api/print/trail?kind=report&ref=G2%20Reports')).json();
+    expect(t1).toMatchObject({ on: true, doctorOnPrints: true, branch: { code: 'MAIN' }, by: { username: 'admin', role: 'Owner / admin' }, ref: 'G2 Reports', doctor: null });
+    expect(t1.organisation).toMatchObject({ name: 'Test Eye Clinic', gstin: '24ABCDE1234F1Z5', head: 'Dr Admin' });
+    // a visit with the visiting doctor: their own details
+    const p = (await call('POST', '/api/patients', { patient: { name: 'Trail Patient', sex: 'F', ageYears: 50 }, consent: true, startVisit: { doctorId: visiting } })).json();
+    const visitId = p.visit?.id;
+    expect(visitId).toBeTruthy();
+    const t2 = (await call('GET', `/api/print/trail?kind=visit&id=${visitId}`)).json();
+    expect(t2.doctor).toMatchObject({ name: 'Dr Visiting Retina', registrationNo: 'G-12345', profile: true });
+    expect(t2.ref).toMatch(/^Patient .* · Visit /);
+  });
 });
