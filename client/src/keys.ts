@@ -125,8 +125,8 @@ type Msg = { patient: { name: string; mobile: string | null }; waNumber: string 
  * Staff press Send in WhatsApp; the software sends nothing by itself. Needs WhatsApp on this PC or phone
  * (it uses the internet, not the clinic server). The text is also copied, to paste anywhere.
  */
-export async function openFollowUpMessage(patientId: string, visitId?: string | null) {
-  const m = await api<Msg>(`/api/patients/${patientId}/message${visitId ? `?visit=${visitId}` : ''}`);
+export async function openFollowUpMessage(patientId: string, visitId?: string | null, step = 0) {
+  const m = await api<Msg>(`/api/patients/${patientId}/message${visitId ? `?visit=${visitId}${step ? `&step=${step}` : ''}` : ''}`);
   void navigator.clipboard?.writeText(m.text).catch(() => {});
   if (!m.waNumber) {
     say(`${m.patient.name} has no mobile number. The message is copied: paste it where you need it.`);

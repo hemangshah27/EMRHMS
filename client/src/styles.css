@@ -799,3 +799,17 @@ a.button.small { padding: 0.15rem 0.5rem; font-size: 0.85em; }
 .tag.fu-booked { background: #e3f1f8; color: #1f5f86; }
 .tag.fu-missed { background: #fdecea; color: #9b2c22; }
 .tag.fu-due { background: #fff6dd; color: #7a5a00; }
+.fu-hint { background: #fff6dd; border-radius: 6px; padding: 0.3rem 0.5rem; margin: 0 0 0.5rem; }
+.fu-sched { gap: 0.4rem 0.6rem; align-items: center; margin-bottom: 0.5rem; }
+.fu-sched .chip.opt { border-style: dashed; }
+.fu-quick { align-items: center; }
+.fu-preview { margin: 0.2rem 0 0.6rem; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button.on { background: #1f6f9f; color: #fff; border-color: #1f6f9f; }
+.fu-box label.tick, .fu-box .fu-when label, .fu-box .fu-sched label, .fu-cal label { flex-direction: row; align-items: center; gap: 0.35rem; }
+.fu-box .fu-ticks label.tick { white-space: nowrap; }
+.fu-box .fu-when { align-items: center; }
+.fu-box .fu-when input[type=date], .fu-box .fu-when select, .fu-box .fu-sched select { width: auto; }

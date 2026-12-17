@@ -131,6 +131,7 @@ export function SettingsPage({ me }: { me: SessionUser }) {
       </div>
       <PackagesCard editable={editable} services={r} />
       <PrintWordsCard editable={editable || canEdit(me, SECTION.diagnosisRx)} />
+      <ClosedDaysCard editable={editable || canEdit(me, SECTION.queue)} />
       <EmailCard editable={editable} />
     </div>
   );
@@ -300,6 +301,71 @@ function EmailCard({ editable }: { editable: boolean }) {
           </button>
         </div>
       )}
+      {msg && <p className="muted">{msg}</p>}
+    </div>
+  );
+}
+
+type Closed = { weekly: number[]; dates: { date: string; note?: string | null }[] };
+const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** Settings > Closed days (RUL-117): weekly off days and holidays; a follow-up date on one moves to the next open day (or the day before). */
+function ClosedDaysCard({ editable }: { editable: boolean }) {
+  const q = useQuery({ queryKey: ['closed-days'], queryFn: () => api<{ closed: Closed }>('/api/settings/closed-days') });
+  const [c, setC] = useState<Closed>({ weekly: [], dates: [] });
+  const [d, setD] = useState('');
+  const [note, setNote] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (q.data) setC(q.data.closed);
+  }, [q.data]);
+  const save = async (next: Closed) => {
+    setC(next);
+    setMsg('');
+    try {
+      await api('/api/settings/closed-days', { method: 'PUT', body: next });
+      setMsg('Saved.');
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  const today = new Date().toLocaleDateString('en-CA');
+  return (
+    <div className="card">
+      <h2>Closed days</h2>
+      <p className="muted small">A follow-up that falls on a closed day moves to the next open day (Settings &gt; Rules RUL-117; off: the day before).</p>
+      <div className="row wrap">
+        <span>Weekly off:</span>
+        {WEEK.map((w, i) => (
+          <label key={w} className="tick">
+            <input type="checkbox" disabled={!editable} checked={c.weekly.includes(i)} onChange={(e) => void save({ ...c, weekly: e.target.checked ? [...c.weekly, i] : c.weekly.filter((x) => x !== i) })} /> {w}
+          </label>
+        ))}
+      </div>
+      {editable && (
+        <div className="row wrap">
+          <input type="date" value={d} min={today} onChange={(e) => setD(e.target.value)} />
+          <input placeholder="Holiday / reason" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button disabled={!d} onClick={() => (void save({ ...c, dates: [...c.dates.filter((x) => x.date !== d), { date: d, note: note || null }] }), setD(''), setNote(''))}>
+            Add closed day
+          </button>
+        </div>
+      )}
+      <div className="row wrap">
+        {c.dates
+          .filter((x) => x.date >= today)
+          .map((x) => (
+            <span key={x.date} className="chip">
+              {new Date(`${x.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+              {x.note && ` · ${x.note}`}
+              {editable && (
+                <button className="link" onClick={() => void save({ ...c, dates: c.dates.filter((y) => y.date !== x.date) })} title="Remove">
+                  ✕
+                </button>
+              )}
+            </span>
+          ))}
+      </div>
       {msg && <p className="muted">{msg}</p>}
     </div>
   );

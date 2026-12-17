@@ -36,7 +36,7 @@ export function AutoPrint({ ready, log, auto = true, tools }: { ready: boolean; 
       const el = (document.querySelector('.paper') as HTMLElement | null) ?? document.body;
       try {
         const { toJpeg } = await import('html-to-image');
-        const url = await toJpeg(el, { quality: 0.85, pixelRatio: 2, backgroundColor: '#ffffff', filter: (n) => !(n instanceof HTMLElement && n.classList.contains('print-tools')) });
+        const url = await toJpeg(el, { quality: 0.85, pixelRatio: 2, backgroundColor: '#ffffff', width: el.scrollWidth, height: el.scrollHeight, filter: (n) => !(n instanceof HTMLElement && n.classList.contains('print-tools')) });
         window.parent.postMessage({ type: 'avc-pdf-page', key: pdf, url, w: el.scrollWidth, h: el.scrollHeight }, window.location.origin);
       } catch (e) {
         window.parent.postMessage({ type: 'avc-pdf-page', key: pdf, error: e instanceof Error ? e.message : 'Could not draw the page' }, window.location.origin);
@@ -57,7 +57,7 @@ export function AutoPrint({ ready, log, auto = true, tools }: { ready: boolean; 
     return () => window.removeEventListener('afterprint', after);
   }, [log?.visitId, log?.what, log?.lang, embed, pdf]);
   if (embed) return <style>{'body { zoom: 0.75; } .print-tools { display: none; }'}</style>;
-  if (pdf) return <style>{'.print-tools { display: none; }'}</style>;
+  if (pdf) return <style>{'.print-tools { display: none; } .paper { margin: 0 !important; }'}</style>;
   return (
     <div className="print-tools">
       {tools}
@@ -115,6 +115,25 @@ export function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
       {p.mobile && <span>Mob {p.mobile}</span>}
       {extra && <span>{extra}</span>}
     </div>
+  );
+}
+
+/** The follow-up from the follow-up box (RUL-107), on the case paper and prescriptions. */
+export function FollowUpPrint({ visitId }: { visitId: string }) {
+  const q = useQuery({
+    queryKey: ['follow-up', visitId],
+    queryFn: () => api<{ followUp: { code: string | null; date: string | null; time: string | null; note: string | null; precision: 'day' | 'week' | 'month'; words: string | null; plan: { label: string; date: string; precision: 'day' | 'week' | 'month'; optional: boolean }[] } | null; options: { code: string; label: string }[] }>(`/api/visits/${visitId}/follow-up`),
+  });
+  const f = q.data?.followUp;
+  if (!f) return null;
+  const label = q.data!.options.find((o) => o.code === f.code)?.label;
+  const when = f.date ? `${label && f.precision !== 'day' ? `after ${label}, ` : ''}${f.words}${f.time ? ` at ${f.time}` : ''}` : label;
+  return (
+    <section className="psec pfollow">
+      <b>Next visit:</b> {when}
+      {f.plan.length > 0 && <> · then {f.plan.map((x) => `${x.label}${x.optional ? ' (if required)' : ''}`).join(', ')}</>}
+      {f.note && <div>{f.note}</div>}
+    </section>
   );
 }
 
@@ -320,6 +339,7 @@ export function PrintVisitPage() {
           </div>
         );
       })}
+      <FollowUpPrint visitId={visit.id} />
       <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );
@@ -378,6 +398,7 @@ export function PrintRxPage() {
           const obs = observations.filter((o) => o.section === s.key);
           return obs.length ? <SectionPrint key={s.key} layout={s} obs={obs} fieldNames={fieldNames} label={label} lang={lang} words={words} /> : null;
         })}
+      <FollowUpPrint visitId={visit.id} />
       <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );

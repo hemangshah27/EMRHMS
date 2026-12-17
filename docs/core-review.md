@@ -185,3 +185,29 @@ The doctor's notes on the R2 screenshot. Each has a switch in Settings > Rules.
 - Old Since phrases (1 day, 2-3 days, 1 week, 2 weeks, 1 month, 3 months, 6 months, 1 year, More than 1 year: VIS-04-005..013) are retired; Since is a number + unit only. Old records still read them.
 - Grouped picks (Site, Since unit, Frequency, Severity): point at the box and turn the wheel; the list opens and the wheel moves a highlight; a click on the box or Enter picks it. Keyboard: Enter / ↑ ↓ / Enter / Esc. Pointing also makes these boxes and the small number boxes ready (wheel.ts HOVER_TARGET).
 - New version notice (RUL-094): an open screen checks /index.html every 3 minutes and on focus; after the clinic PC is updated it shows "New version of the software is ready. Reload now". The clinic PC kept showing the old Since list because the screen had not been reloaded after the update.
+
+## Follow-up box: close every visit with a follow-up (17 Dec 2026)
+
+User request: one key to fix the next follow-up date, time and notes, send WhatsApp or email the visit papers
+as a PDF, at the end of OPD (and later IPD discharge); the government rule is to always give a follow-up.
+
+- **F9** (CORE "Function keys" FNK-13, each user can move it), the green/red Follow-up button in the visit
+  header, and **Complete** (RUL-108) open the follow-up box. Queue Complete opens the visit with the box.
+- After how long: quick buttons from ADV-04 (new 15 days, 2 months, 2 years), nearest first. **Rough** (RUL-116):
+  "after 15 days" is kept as that week, "after 1 month" as that month; or **Exact date**; or a pattern such as
+  the **2nd Saturday** (Form lists FPN, WKD). Time (RUL-110), Book appointment for exact days (RUL-111).
+- **After-surgery schedules** (CORE "Follow-up schedules" FUS-01..03, RUL-120): next day, 3 days, 1 week,
+  15 days, 1 month; 2, 3, 6 months if required (tick). Each step shows on the calendar.
+- **Closed days** (Settings > Closed days: weekly off + holidays): an exact day moves to the next open day,
+  or the day before with RUL-117 off. The box shows how many are booked that day.
+- Diagnosis hint (RUL-119): the usual follow-up from Diagnosis workups.
+- **Bill print waits** for the follow-up (RUL-114): a date, a rough interval, or None / SOS.
+- **Must give** (RUL-109, off by default): a visit closes only with a follow-up; None needs a reason.
+- **Follow-up calendar** on R3 (RUL-115): Month (years ahead), Remind (next RUL-118 = 2 days), Missed (60 days),
+  with mobile, email, WhatsApp, Email and Book buttons; Came / Booked / Due / Missed.
+- **Visit papers PDF** (RUL-112): ticks from CORE "Send sections" SND-01..07 (IPD rows wait for HMS). Each print
+  page draws itself (?pdf=) and the pages become one A4 PDF. Email from the clinic mail account
+  (Settings > Email, RUL-113 on) or save the PDF and open the mail app (RUL-113 off). "Save PDF only" too.
+- Messages: MSG-04 (date and time), MSG-05 (email), MSG-06 (rough week / month); every send is logged (visit_send).
+- Case paper and prescriptions print "Next visit: ..." with the schedule steps and the note.
+- Migration 0020_follow_up_close; patient.email on the patient form. Rules RUL-107..120 (next free RUL-121).

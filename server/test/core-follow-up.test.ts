@@ -31,7 +31,14 @@ describe('follow-up box', () => {
     expect(r.options.find((o: { code: string }) => o.code === 'ADV-04-010').date).toBeNull();
     expect(r.sections.map((s: { code: string }) => s.code)).toContain('SND-01');
     expect(r.sections.map((s: { module: string }) => s.module)).not.toContain('HMS');
-    expect(r.rules).toMatchObject({ box: true, onComplete: true, must: false, time: true, book: true, email: true, clinicMail: false });
+    expect(r.rules).toMatchObject({ box: true, onComplete: true, must: false, time: true, book: true, email: true, clinicMail: false, rough: true, closedNext: true });
+    // nearest first, None / SOS last; 15 days is a week, 1 month a month
+    const labels = r.options.map((o: { label: string }) => o.label);
+    expect(labels.indexOf('15 days')).toBeLessThan(labels.indexOf('1 month'));
+    expect(labels.slice(-2).sort()).toEqual(['None', 'SOS']);
+    expect(r.options.find((o: { label: string }) => o.label === '15 days').precision).toBe('week');
+    expect(r.options.find((o: { label: string }) => o.label === '1 month').precision).toBe('month');
+    expect(r.schedules.find((x: { code: string }) => x.code === 'FUS-01')).toMatchObject({ steps: ['ADV-04-002', 'ADV-04-003', 'ADV-04-004', 'ADV-04-011', 'ADV-04-006'], optional: ['ADV-04-012', 'ADV-04-007', 'ADV-04-008'] });
   });
 
   it('saves date, time and note, books the appointment, and fills the WhatsApp text', async () => {
@@ -116,6 +123,63 @@ describe('follow-up box', () => {
     expect(txt.text).not.toContain('{');
     await call('POST', `/api/visits/${vid}/sends`, { channel: 'email', to: 'p@example.com', sections: ['SND-01'] });
     expect((await call('GET', `/api/visits/${vid}/follow-up`)).json().sends[0]).toMatchObject({ channel: 'email', how: 'manual' });
+  });
+
+  it('keeps a rough follow-up as a week or month, and says so to the patient', async () => {
+    const { pid, vid, date } = await newVisit('Rough Month');
+    const r = (await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-006', book: true })).json();
+    expect(r.followUp).toMatchObject({ precision: 'month', time: null, appointmentId: null });
+    const msg = (await call('GET', `/api/patients/${pid}/message?visit=${vid}`)).json();
+    expect(msg.template).toBe('MSG-06');
+    expect(msg.text).toContain('after 1 month (');
+    const cal = (await call('GET', `/api/follow-ups?month=${r.followUp.date.slice(0, 7)}`)).json();
+    expect(cal.items.find((i: { visitId: string }) => i.visitId === vid)).toMatchObject({ precision: 'month', state: 'due' });
+    expect(date < r.followUp.date).toBe(true);
+    // exact asked: a day, with a time
+    const ex = (await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-006', precision: 'day', time: '11:00' })).json();
+    expect(ex.followUp).toMatchObject({ precision: 'day', time: '11:00' });
+  });
+
+  it('works out a pattern (2nd Saturday) and moves off closed days', async () => {
+    const { vid } = await newVisit('Pattern Day');
+    const r = (await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-006', pattern: '2:6' })).json();
+    const d = new Date(`${r.followUp.date}T00:00:00Z`);
+    expect(d.getUTCDay()).toBe(6);
+    expect(d.getUTCDate()).toBeGreaterThan(7);
+    expect(d.getUTCDate()).toBeLessThanOrEqual(14);
+    expect(r.followUp.precision).toBe('day');
+    // close that Saturday: it moves to Sunday, unless Sundays are off too, then Monday
+    await call('PUT', '/api/settings/closed-days', { weekly: [0], dates: [{ date: r.followUp.date, note: 'Holiday' }] });
+    const moved = (await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-006', pattern: '2:6' })).json();
+    expect(new Date(`${moved.followUp.date}T00:00:00Z`).getUTCDay()).toBe(1);
+    await setRules({ 'RUL-117': false });
+    const back = (await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-006', pattern: '2:6' })).json();
+    expect(new Date(`${back.followUp.date}T00:00:00Z`).getUTCDay()).toBe(5);
+    await setRules({ 'RUL-117': true });
+    const day = (await call('GET', `/api/follow-ups/day?date=${r.followUp.date}`)).json();
+    expect(day).toMatchObject({ closed: true, closedNote: 'Holiday' });
+    await call('PUT', '/api/settings/closed-days', { weekly: [], dates: [] });
+  });
+
+  it('keeps an after-surgery schedule and lists each step on the calendar', async () => {
+    const { pid, vid } = await newVisit('After Surgery');
+    const r = (await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-002', schedule: 'FUS-01', plan: ['ADV-04-003', 'ADV-04-004', 'ADV-04-011', 'ADV-04-006', 'ADV-04-008'] })).json();
+    expect(r.followUp.precision).toBe('day');
+    expect(r.followUp.plan.map((x: { code: string }) => x.code)).toEqual(['ADV-04-003', 'ADV-04-004', 'ADV-04-011', 'ADV-04-006', 'ADV-04-008']);
+    expect(r.followUp.plan.find((x: { code: string }) => x.code === 'ADV-04-008')).toMatchObject({ optional: true, precision: 'month' });
+    const six = r.followUp.plan.find((x: { code: string }) => x.code === 'ADV-04-008');
+    const cal = (await call('GET', `/api/follow-ups?month=${six.date.slice(0, 7)}`)).json();
+    expect(cal.items.find((i: { visitId: string; step: number }) => i.visitId === vid && i.step === 5)).toMatchObject({ stepLabel: '6 months', optional: true });
+    const msg = (await call('GET', `/api/patients/${pid}/message?visit=${vid}&step=5`)).json();
+    expect(msg.text).toContain('after 6 months');
+  });
+
+  it('lists reminders for the next days', async () => {
+    const { vid } = await newVisit('Remind Me');
+    await call('PUT', `/api/visits/${vid}/follow-up`, { code: 'ADV-04-002' });
+    const rem = (await call('GET', '/api/follow-ups?list=remind')).json();
+    expect(rem.remindDays).toBe(2);
+    expect(rem.items.some((i: { visitId: string }) => i.visitId === vid)).toBe(true);
   });
 
   it('fills templates without leftover spaces', () => {

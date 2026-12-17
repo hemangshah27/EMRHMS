@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import nodemailer from 'nodemailer';
-import { APPOINTMENT_STATUS, BILL_STATUS, SECTION, VISIT_STATUS } from '@avc/shared';
+import { APPOINTMENT_STATUS, BILL_STATUS, SECTION, VISIT_STATUS, addDays, followUpWindow, followUpWords, intervalDate, isClosed, openDay, patternDate, roughPrecision, type ClosedDays, type FollowUpPrecision } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, appointment, bill, masterItem, masterOption, observation, patient, printLog, visit, visitSend } from '../db/schema.js';
@@ -11,7 +11,9 @@ import { logActivity } from '../audit/log.js';
 import { getSetting, putSetting } from './settings.js';
 import { ruleValues } from './rules.js';
 import { enabledModules } from './lists.js';
-import { followUpDate, waNumber } from './keys.js';
+import { waNumber } from './keys.js';
+import { assistForVisit } from '../clinical/assist.js';
+import { workupDefs } from '../clinical/masters.js';
 import { todayLocal } from '../core/numbering.js';
 
 /**
@@ -33,6 +35,13 @@ const SaveFollowUp = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
+  /** day = exact; week / month = rough (RUL-116). Left out: worked out from the interval. */
+  precision: z.enum(['day', 'week', 'month']).nullable().optional(),
+  /** e.g. "2:6" = 2nd Saturday of the month of the interval */
+  pattern: z.string().regex(/^(-1|[1-4]):[0-6]$/).nullable().optional(),
+  /** After-surgery schedule (FUS code, RUL-120) and the later steps kept (ADV-04 codes, optional ones only if ticked). */
+  schedule: z.string().regex(/^FUS-\d{2}$/).nullable().optional(),
+  plan: z.array(z.string().regex(/^ADV-04-\d{3}$/)).max(12).optional(),
   /** Book (or move) an appointment on the follow-up date and time (RUL-111). */
   book: z.boolean().default(false),
   /** The patient's email for the visit papers (saved on the patient). */
@@ -104,6 +113,32 @@ export async function hasFollowUp(db: DbOrTx, v: typeof visit.$inferSelect) {
   return !!v.followUpAt || !!(await adviceInterval(db, v.id));
 }
 
+/** Follow-up schedules (CORE "Follow-up schedules") whose module is on. */
+export async function followUpSchedules(db: DbOrTx) {
+  const mods = new Set(await enabledModules(db));
+  const rows = await db
+    .select({ code: masterItem.code, data: masterItem.data })
+    .from(masterItem)
+    .where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Follow-up schedules')))
+    .orderBy(asc(masterItem.rowNo));
+  const codes = (v: unknown) => String(v ?? '').split(',').map((x) => x.trim()).filter((x) => /^ADV-04-\d{3}$/.test(x));
+  return rows
+    .map((r) => {
+      const d = r.data as Record<string, unknown>;
+      return { code: r.code!, name: String(d['Schedule'] ?? ''), steps: codes(d['Steps (ADV-04 codes, in order)']), optional: codes(d['If required (ADV-04 codes)']), module: String(d['Module'] ?? 'CORE') };
+    })
+    .filter((x) => mods.has(x.module));
+}
+
+export async function closedDays(db: DbOrTx): Promise<ClosedDays> {
+  return (await getSetting<ClosedDays>(db, 'closed-days')) ?? { weekly: [], dates: [] };
+}
+
+async function adviceLabels(db: DbOrTx) {
+  const rows = await db.select({ code: masterOption.optionCode, label: masterOption.labelEn }).from(masterOption).where(eq(masterOption.fieldCode, 'ADV-04'));
+  return new Map(rows.map((r) => [r.code, r.label ?? r.code]));
+}
+
 async function mailer(db: DbOrTx) {
   const s = await getSetting<EmailSettingsT>(db, 'email');
   if (!s?.host || !s.from) return null;
@@ -119,11 +154,16 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
     const v = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
     const [p] = await ctx.db.select().from(patient).where(eq(patient.id, v.patientId));
     const rules = await ruleValues(ctx.db);
+    const rough = rules.on('RUL-116', true);
     const opts = await ctx.db
       .select({ code: masterOption.optionCode, label: masterOption.labelEn })
       .from(masterOption)
       .where(and(eq(masterOption.fieldCode, 'ADV-04'), eq(masterOption.status, 'Active')))
       .orderBy(asc(masterOption.optionCode));
+    const options = opts
+      .map((o) => ({ code: o.code, label: o.label ?? o.code, date: NO_DATE.has(o.code) ? null : intervalDate(v.visitDate, o.label ?? ''), precision: (rough ? roughPrecision(o.label ?? '') : 'day') as FollowUpPrecision }))
+      // nearest first; None and SOS at the end
+      .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.code.localeCompare(b.code));
     const advice = await adviceInterval(ctx.db, v.id);
     const [by] = v.followUpBy ? await ctx.db.select({ name: appUser.displayName }).from(appUser).where(eq(appUser.id, v.followUpBy)) : [];
     const [appt] = v.followUpAppointmentId ? await ctx.db.select().from(appointment).where(eq(appointment.id, v.followUpAppointmentId)) : [];
@@ -136,15 +176,46 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
       .where(eq(visitSend.visitId, v.id))
       .orderBy(desc(visitSend.sentAt));
     const mail = await getSetting<EmailSettingsT>(ctx.db, 'email');
+    // the diagnosis's usual follow-up (Diagnosis workups), as a hint (RUL-119)
+    let hints: { diagnosis: string; followUp: string }[] = [];
+    if (rules.on('RUL-119', true)) {
+      try {
+        const a = await assistForVisit(ctx.db, v.id, req.user!.organisationId);
+        const defs = await workupDefs(ctx.db);
+        hints = a.workups
+          .filter((w) => w.why === 'diagnosis')
+          .map((w) => defs.find((d) => d.code === w.code))
+          .filter((d): d is NonNullable<typeof d> => !!d?.followUp)
+          .map((d) => ({ diagnosis: d.diagnosis, followUp: d.followUp! }));
+      } catch {
+        hints = [];
+      }
+    }
     return {
       visit: { id: v.id, visitDate: v.visitDate, status: v.status, doctorId: v.doctorId },
       patient: { id: p!.id, name: p!.name, email: p!.email, mobile: p!.mobile },
       followUp: v.followUpAt
-        ? { code: v.followUpCode, date: v.followUpDate, time: v.followUpTime, note: v.followUpNote, by: by?.name ?? null, at: v.followUpAt, appointment: appt ? { id: appt.id, startAt: appt.startAt, status: appt.status } : null }
+        ? {
+            code: v.followUpCode,
+            date: v.followUpDate,
+            time: v.followUpTime,
+            note: v.followUpNote,
+            precision: (v.followUpPrecision ?? 'day') as FollowUpPrecision,
+            pattern: v.followUpPattern,
+            schedule: v.followUpSchedule,
+            plan: v.followUpPlan ?? [],
+            words: v.followUpDate ? followUpWords(v.followUpDate, (v.followUpPrecision ?? 'day') as FollowUpPrecision) : null,
+            by: by?.name ?? null,
+            at: v.followUpAt,
+            appointment: appt ? { id: appt.id, startAt: appt.startAt, status: appt.status } : null,
+          }
         : null,
       /** Before the box is saved: the case paper's ADV-04 interval as a starting value. */
-      suggested: advice ? { code: advice, date: NO_DATE.has(advice) ? null : followUpDate(v.visitDate, opts.find((o) => o.code === advice)?.label ?? '') } : null,
-      options: opts.map((o) => ({ code: o.code, label: o.label, date: NO_DATE.has(o.code) ? null : followUpDate(v.visitDate, o.label) })),
+      suggested: advice ? { code: advice } : null,
+      hints,
+      options,
+      schedules: rules.on('RUL-120', true) ? await followUpSchedules(ctx.db) : [],
+      closed: await closedDays(ctx.db),
       sections: await sendSections(ctx.db),
       papers: { bills: bills.map((b) => b.id), estimate: !!est },
       sends,
@@ -156,6 +227,8 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
         book: rules.on('RUL-111', true),
         email: rules.on('RUL-112', true),
         clinicMail: rules.on('RUL-113', false) && !!mail?.host,
+        rough,
+        closedNext: rules.on('RUL-117', true),
       },
     };
   });
@@ -166,20 +239,57 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
     const rules = await ruleValues(ctx.db);
     if (!rules.on('RUL-107', true)) throw new HttpError(403, 'The follow-up box is switched off (Settings > Rules RUL-107)');
     const v = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
+    const labels = await adviceLabels(ctx.db);
     const noDate = !!body.code && NO_DATE.has(body.code);
-    let date = noDate ? null : (body.date ?? null);
-    if (!date && body.code && !noDate) {
-      const [o] = await ctx.db.select({ label: masterOption.labelEn }).from(masterOption).where(eq(masterOption.optionCode, body.code));
-      date = followUpDate(v.visitDate, o?.label ?? '');
+    if (!body.code && !body.date) throw new HttpError(400, 'Say the follow-up: after how long (15 days, 1 month ...), a date, or None / SOS');
+    if (body.code && !labels.has(body.code)) throw new HttpError(400, 'Unknown follow-up interval');
+    let date: string | null = null;
+    let precision: FollowUpPrecision | null = null;
+    let pattern: string | null = null;
+    if (!noDate) {
+      const fromCode = body.code ? intervalDate(v.visitDate, labels.get(body.code)!) : null;
+      if (body.date) {
+        // a typed date is exact unless a rough week / month was asked for
+        date = body.date;
+        precision = rules.on('RUL-116', true) && body.precision && body.precision !== 'day' ? body.precision : 'day';
+      } else {
+        date = fromCode;
+        precision = rules.on('RUL-116', true) ? (body.precision ?? roughPrecision(labels.get(body.code!)!)) : 'day';
+      }
+      if (body.pattern && date) {
+        pattern = body.pattern;
+        date = patternDate(body.pattern, date, addDays(v.visitDate, 1));
+        precision = 'day';
+      }
+      if (!date) throw new HttpError(400, 'Give a date, or pick after how long');
+      if (date < v.visitDate) throw new HttpError(400, 'The follow-up date is before the visit date');
+      // a closed day (Settings > Closed days): the next open day, or the day before (RUL-117)
+      if (precision === 'day') date = openDay(date, await closedDays(ctx.db), rules.on('RUL-117', true) ? 1 : -1);
     }
-    if (!date && !body.code) throw new HttpError(400, 'Pick a follow-up (a date, or None / SOS)');
-    if (date && date < v.visitDate) throw new HttpError(400, 'The follow-up date is before the visit date');
     if (rules.on('RUL-109', false) && body.code === 'ADV-04-001' && !body.note) throw new HttpError(400, 'Write why no follow-up is needed (government rule, RUL-109)');
-    const time = date && rules.on('RUL-110', true) ? (body.time ?? null) : null;
+    const time = date && precision === 'day' && rules.on('RUL-110', true) ? (body.time ?? null) : null;
+    // after-surgery schedule (RUL-120): the later steps, each from the visit date
+    let schedule: string | null = null;
+    let plan: { code: string; label: string; date: string; precision: FollowUpPrecision; optional: boolean }[] | null = null;
+    if (body.schedule && rules.on('RUL-120', true)) {
+      const sc = (await followUpSchedules(ctx.db)).find((x) => x.code === body.schedule);
+      if (!sc) throw new HttpError(400, 'Unknown follow-up schedule');
+      schedule = sc.code;
+      const keep = new Set(body.plan ?? sc.steps);
+      plan = [...sc.steps, ...sc.optional]
+        .filter((c) => c !== body.code && keep.has(c))
+        .map((c) => {
+          const label = labels.get(c) ?? c;
+          const pr: FollowUpPrecision = rules.on('RUL-116', true) ? roughPrecision(label) : 'day';
+          return { code: c, label, date: intervalDate(v.visitDate, label)!, precision: pr, optional: sc.optional.includes(c) };
+        })
+        .filter((x) => x.date && (!date || x.date > date))
+        .sort((a, b) => a.date.localeCompare(b.date));
+    }
     return ctx.db.transaction(async (tx) => {
       let apptId = v.followUpAppointmentId;
-      if (body.book && rules.on('RUL-111', true)) {
-        if (!date) throw new HttpError(400, 'Give a date to book the follow-up');
+      // only an exact day can be booked; a rough week / month is booked later, when the patient fixes a day
+      if (body.book && rules.on('RUL-111', true) && date && precision === 'day') {
         const startAt = new Date(`${date}T${time ?? '10:00'}:00`);
         const [old] = apptId ? await tx.select().from(appointment).where(eq(appointment.id, apptId)) : [];
         if (old && old.status === APPOINTMENT_STATUS.booked) {
@@ -200,7 +310,19 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
       }
       const [after] = await tx
         .update(visit)
-        .set({ followUpCode: body.code ?? null, followUpDate: date, followUpTime: time, followUpNote: body.note || null, followUpBy: req.user!.id, followUpAt: new Date(), followUpAppointmentId: apptId })
+        .set({
+          followUpCode: body.code ?? null,
+          followUpDate: date,
+          followUpTime: time,
+          followUpNote: body.note || null,
+          followUpPrecision: precision,
+          followUpPattern: pattern,
+          followUpSchedule: schedule,
+          followUpPlan: plan,
+          followUpBy: req.user!.id,
+          followUpAt: new Date(),
+          followUpAppointmentId: apptId,
+        })
         .where(eq(visit.id, v.id))
         .returning();
       if (body.email !== undefined) await tx.update(patient).set({ email: body.email || null }).where(eq(patient.id, v.patientId));
@@ -208,11 +330,46 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
         action: 'visit.follow-up',
         entity: 'visit',
         entityId: v.id,
-        before: { code: v.followUpCode, date: v.followUpDate, time: v.followUpTime, note: v.followUpNote },
-        after: { code: after!.followUpCode, date: after!.followUpDate, time: after!.followUpTime, note: after!.followUpNote, appointmentId: apptId },
+        before: { code: v.followUpCode, date: v.followUpDate, time: v.followUpTime, precision: v.followUpPrecision, note: v.followUpNote },
+        after: { code: after!.followUpCode, date, time, precision, pattern, schedule, plan, note: after!.followUpNote, appointmentId: apptId },
       });
-      return { followUp: { code: after!.followUpCode, date: after!.followUpDate, time: after!.followUpTime, note: after!.followUpNote, appointmentId: apptId } };
+      return { followUp: { code: after!.followUpCode, date, time, precision, pattern, schedule, plan: plan ?? [], note: after!.followUpNote, words: date && precision ? followUpWords(date, precision) : null, appointmentId: apptId } };
     });
+  });
+
+  /** How busy a day is, for the follow-up box: appointments, follow-ups due, closed. */
+  app.get<{ Querystring: { date?: string } }>('/api/follow-ups/day', { preHandler: requireAny(WORK, 'view') }, async (req) => {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.query.date ?? '') ? req.query.date! : null;
+    if (!date) throw new HttpError(400, 'Give a date');
+    const day = new Date(`${date}T00:00:00`);
+    const next = new Date(day.getTime() + 24 * 3600_000);
+    const org = req.user!.organisationId;
+    const [a] = await ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(appointment)
+      .where(and(eq(appointment.organisationId, org), gte(appointment.startAt, day), lte(appointment.startAt, next), eq(appointment.status, APPOINTMENT_STATUS.booked)));
+    const [f] = await ctx.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(visit)
+      .where(and(eq(visit.organisationId, org), eq(visit.followUpDate, date), eq(visit.followUpPrecision, 'day')));
+    const closed = await closedDays(ctx.db);
+    return { date, appointments: a?.n ?? 0, followUps: f?.n ?? 0, closed: isClosed(date, closed), closedNote: closed.dates.find((x) => x.date === date)?.note ?? null };
+  });
+
+  /** Settings > Closed days: weekly off days and dates the clinic is closed (follow-ups move off them, RUL-117). */
+  app.get('/api/settings/closed-days', { preHandler: requireAny(WORK, 'view') }, async () => ({ closed: await closedDays(ctx.db) }));
+  app.put('/api/settings/closed-days', { preHandler: requireAny([SECTION.settings, SECTION.queue], 'edit') }, async (req) => {
+    const body = parse(
+      z.object({
+        weekly: z.array(z.number().int().min(0).max(6)).max(6),
+        dates: z.array(z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), note: z.string().trim().max(120).nullable().optional() })).max(400),
+      }),
+      req.body,
+    );
+    const value: ClosedDays = { weekly: [...new Set(body.weekly)].sort(), dates: [...new Map(body.dates.map((d) => [d.date, { date: d.date, note: d.note ?? null }])).values()].sort((a, b) => a.date.localeCompare(b.date)) };
+    await putSetting(ctx.db, 'closed-days', value);
+    await logActivity(ctx.db, actorOf(req), { action: 'settings.closed-days', entity: 'setting', entityId: 'closed-days', after: value });
+    return { closed: value };
   });
 
   /** Record a message staff sent themselves (WhatsApp, or the PDF from their mail app). */
@@ -307,46 +464,74 @@ export function followUpRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   /**
-   * Follow-up calendar (RUL-115): every follow-up date fixed in the box that falls in a month, years ahead too,
-   * with the contact and what happened: came (a visit on or after 7 days before the date), booked, missed, due.
+   * Follow-up calendar (RUL-115): every follow-up from the box, its after-surgery steps too, by month (years ahead),
+   * or the Remind list (the next RUL-118 days) or the Missed list (the last 60 days). A rough follow-up covers its
+   * week or month. Came = a later visit on or after 3 days before its window.
    */
-  app.get<{ Querystring: { month?: string } }>('/api/follow-ups', { preHandler: requireAny(WORK, 'view') }, async (req) => {
-    if (!(await ruleValues(ctx.db)).on('RUL-115', true)) throw new HttpError(403, 'The follow-up calendar is switched off (Settings > Rules RUL-115)');
-    const month = /^\d{4}-\d{2}$/.test(req.query.month ?? '') ? req.query.month! : todayLocal().slice(0, 7);
-    const from = `${month}-01`;
-    const to = `${month}-31`;
+  app.get<{ Querystring: { month?: string; list?: string } }>('/api/follow-ups', { preHandler: requireAny(WORK, 'view') }, async (req) => {
+    const rules = await ruleValues(ctx.db);
+    if (!rules.on('RUL-115', true)) throw new HttpError(403, 'The follow-up calendar is switched off (Settings > Rules RUL-115)');
+    const today = todayLocal();
+    const list = req.query.list === 'remind' || req.query.list === 'missed' ? req.query.list : 'month';
+    const month = /^\d{4}-\d{2}$/.test(req.query.month ?? '') ? req.query.month! : today.slice(0, 7);
+    const remindDays = rules.num('RUL-118', 2);
+    const [from, to] =
+      list === 'remind' ? [today, addDays(today, remindDays)] : list === 'missed' ? [addDays(today, -60), addDays(today, -1)] : followUpWindow(`${month}-01`, 'month');
+    // rough follow-ups reach a little outside their anchor date: look a month either side, then filter by window
+    const lo = addDays(from, -31);
+    const hi = addDays(to, 31);
+    const inPlan = sql`exists (select 1 from jsonb_array_elements(${visit.followUpPlan}) e where e->>'date' between ${lo} and ${hi})`;
     const rows = await ctx.db
       .select({ v: visit, p: patient })
       .from(visit)
       .innerJoin(patient, eq(patient.id, visit.patientId))
-      .where(and(eq(visit.organisationId, req.user!.organisationId), isNotNull(visit.followUpDate), gte(visit.followUpDate, from), lte(visit.followUpDate, to), ne(visit.status, VISIT_STATUS.cancelled)))
-      .orderBy(asc(visit.followUpDate), asc(visit.followUpTime));
+      .where(and(eq(visit.organisationId, req.user!.organisationId), ne(visit.status, VISIT_STATUS.cancelled), or(and(isNotNull(visit.followUpDate), gte(visit.followUpDate, lo), lte(visit.followUpDate, hi)), inPlan)));
     const pids = [...new Set(rows.map((r) => r.p.id))];
-    const later = pids.length
-      ? await ctx.db.select({ patientId: visit.patientId, visitDate: visit.visitDate, createdAt: visit.createdAt }).from(visit).where(and(inArray(visit.patientId, pids), ne(visit.status, VISIT_STATUS.cancelled)))
-      : [];
+    const later = pids.length ? await ctx.db.select({ patientId: visit.patientId, visitDate: visit.visitDate }).from(visit).where(and(inArray(visit.patientId, pids), ne(visit.status, VISIT_STATUS.cancelled))) : [];
     const apptIds = rows.map((r) => r.v.followUpAppointmentId).filter((x): x is string => !!x);
-    const appts = apptIds.length ? await ctx.db.select({ id: appointment.id, status: appointment.status, startAt: appointment.startAt }).from(appointment).where(inArray(appointment.id, apptIds)) : [];
-    const today = todayLocal();
-    const cc = (await ruleValues(ctx.db)).num('RUL-003', 91);
-    const minus7 = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) - 7 * 86400000).toISOString().slice(0, 10);
-    return {
-      month,
-      items: rows.map(({ v, p }) => {
-        const came = later.some((x) => x.patientId === p.id && x.visitDate > v.visitDate && x.visitDate >= minus7(v.followUpDate!));
-        const a = appts.find((x) => x.id === v.followUpAppointmentId);
-        const state = came ? 'came' : a?.status === APPOINTMENT_STATUS.booked ? 'booked' : v.followUpDate! < today ? 'missed' : 'due';
-        return {
-          visitId: v.id,
-          visitDate: v.visitDate,
-          date: v.followUpDate,
-          time: v.followUpTime,
-          note: v.followUpNote,
-          state,
-          patient: { id: p.id, name: p.name, patientNo: p.patientNo, mobile: p.mobile, email: p.email, wa: p.mobileCc ? null : waNumber(p.mobile, cc) },
-        };
-      }),
-    };
+    const appts = apptIds.length ? await ctx.db.select({ id: appointment.id, status: appointment.status }).from(appointment).where(inArray(appointment.id, apptIds)) : [];
+    const sentRows = rows.length
+      ? await ctx.db.select({ visitId: visitSend.visitId, at: visitSend.sentAt }).from(visitSend).where(and(inArray(visitSend.visitId, rows.map((r) => r.v.id)), eq(visitSend.channel, 'whatsapp')))
+      : [];
+    const cc = rules.num('RUL-003', 91);
+    const items = rows.flatMap(({ v, p }) => {
+      const steps = [
+        ...(v.followUpDate ? [{ step: 0, code: v.followUpCode, label: null as string | null, date: v.followUpDate, precision: (v.followUpPrecision ?? 'day') as FollowUpPrecision, optional: false, time: v.followUpTime }] : []),
+        ...(v.followUpPlan ?? []).map((x, i) => ({ step: i + 1, code: x.code, label: x.label, date: x.date, precision: x.precision, optional: x.optional, time: null as string | null })),
+      ];
+      return steps.flatMap((st) => {
+        const [ws, we] = followUpWindow(st.date, st.precision);
+        // on the list when its window touches the range (month view: the month of its anchor date for rough ones)
+        const show = list === 'month' ? st.date >= from && st.date <= to : ws <= to && we >= from;
+        if (!show) return [];
+        const came = later.some((x) => x.patientId === p.id && x.visitDate > v.visitDate && x.visitDate >= addDays(ws, -3));
+        const a = st.step === 0 ? appts.find((x) => x.id === v.followUpAppointmentId) : undefined;
+        const state = came ? 'came' : a?.status === APPOINTMENT_STATUS.booked ? 'booked' : we < today ? 'missed' : 'due';
+        if (list === 'missed' && state !== 'missed') return [];
+        if (list === 'remind' && state === 'came') return [];
+        const reminded = sentRows.some((x) => x.visitId === v.id && x.at.getTime() > Date.parse(`${addDays(ws, -remindDays - 1)}T00:00:00`));
+        return [
+          {
+            key: `${v.id}:${st.step}`,
+            visitId: v.id,
+            visitDate: v.visitDate,
+            step: st.step,
+            stepLabel: st.label,
+            optional: st.optional,
+            date: st.date,
+            precision: st.precision,
+            words: followUpWords(st.date, st.precision),
+            time: st.time,
+            note: st.step === 0 ? v.followUpNote : null,
+            state,
+            reminded,
+            patient: { id: p.id, name: p.name, patientNo: p.patientNo, mobile: p.mobile, email: p.email, wa: p.mobileCc ? null : waNumber(p.mobile, cc) },
+          },
+        ];
+      });
+    });
+    items.sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '').localeCompare(b.time ?? ''));
+    return { list, month, from, to, remindDays, items };
   });
 }
 
@@ -356,7 +541,8 @@ async function emailText(db: DbOrTx, v: typeof visit.$inferSelect, p: typeof pat
   const [t] = await db.select({ data: masterItem.data }).from(masterItem).where(and(eq(masterItem.module, 'CORE'), eq(masterItem.sheet, 'Message templates'), eq(masterItem.code, 'MSG-05')));
   const tpl = String((t?.data as Record<string, unknown> | undefined)?.['English'] ?? 'Namaste {name}, your visit papers from {clinic} ({visitDate}) are attached. Next check-up: {date}. {note}');
   const lh = await getSetting<{ clinicName?: string; phone?: string | null; doctorName?: string | null }>(db, 'letterhead');
-  const date = v.followUpDate ? `${fmtDay(v.followUpDate)}${v.followUpTime ? ` at ${v.followUpTime}` : ''}` : 'as advised';
+  const pr = (v.followUpPrecision ?? 'day') as FollowUpPrecision;
+  const date = v.followUpDate ? (pr === 'day' ? `${fmtDay(v.followUpDate)}${v.followUpTime ? ` at ${v.followUpTime}` : ''}` : followUpWords(v.followUpDate, pr)) : 'as advised';
   return fillTemplate(tpl, { name: p.name, clinic: lh?.clinicName ?? '', visitDate: fmtDay(v.visitDate), date, time: v.followUpTime ?? '', note: v.followUpNote ?? '', phone: lh?.phone || 'the clinic', doctor: lh?.doctorName ?? '', patientNo: p.patientNo });
 }
 

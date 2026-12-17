@@ -207,4 +207,7 @@ export const FOLLOW_UP_DAYS: Record<string, number> = {
   'ADV-04-007': 91,
   'ADV-04-008': 182,
   'ADV-04-009': 365,
+  'ADV-04-011': 15,
+  'ADV-04-012': 61,
+  'ADV-04-013': 730,
 };

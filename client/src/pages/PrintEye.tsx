@@ -8,7 +8,7 @@ import { DiagramPrint } from '../eye/Diagram';
 import { rxOf } from '../eye/Refraction';
 import { marksOf } from '../eye/Segment';
 import { kOf } from '../eye/Tests';
-import { AutoPrint, Footer, Letterhead, PageSize, PatientLine, PrintAlerts, SectionPrint, useVisitPrint } from './Print';
+import { AutoPrint, FollowUpPrint, Footer, Letterhead, PageSize, PatientLine, PrintAlerts, SectionPrint, useVisitPrint } from './Print';
 import type { Obs, SectionRow } from './Visit';
 import { LangSwitch } from '../clinical/Prints';
 
@@ -392,6 +392,7 @@ export function PrintEyeRxPage() {
       {cp('INV')}
       {cp('ADV')}
       {cp('SX')}
+      <FollowUpPrint visitId={visit.id} />
       <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );

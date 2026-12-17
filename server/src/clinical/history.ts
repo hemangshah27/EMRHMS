@@ -5,7 +5,7 @@
  * visit list, the points for the trend table and graphs, and the treatment timeline.
  */
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
-import { DX_RULE_OUT, FOLLOW_UP_DAYS, ageOn, latestFlags, visitPoints, VISIT_STATUS, type EyeSide, type Flag, type VisitPoints } from '@avc/shared';
+import { DX_RULE_OUT, FOLLOW_UP_DAYS, followUpWindow, followUpWords, ageOn, latestFlags, visitPoints, VISIT_STATUS, type EyeSide, type Flag, type VisitPoints } from '@avc/shared';
 import { HttpError } from '../http.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, bill, headerNote, observation, patient, visit } from '../db/schema.js';
@@ -147,7 +147,9 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
     const box = last.v.followUpDate;
     if (box) {
       const t = last.v.followUpTime;
-      pending.push(`Follow-up on ${box}${t ? ` at ${t}` : ''}${!asOf && box < opts.today ? ' (overdue)' : ''}`);
+      const pr = (last.v.followUpPrecision ?? 'day') as 'day' | 'week' | 'month';
+      const end = followUpWindow(box, pr)[1];
+      pending.push(`Follow-up ${pr === 'day' ? `on ${box}${t ? ` at ${t}` : ''}` : followUpWords(box, pr)}${!asOf && end < opts.today ? ' (overdue)' : ''}`);
     } else if (fu) {
       const due = new Date(Date.parse(last.v.visitDate) + fu * 86400000).toISOString().slice(0, 10);
       pending.push(`Follow-up ${lab(f.followUp)} from ${last.v.visitDate}: due ${due}${!asOf && due < opts.today ? ' (overdue)' : ''}`);

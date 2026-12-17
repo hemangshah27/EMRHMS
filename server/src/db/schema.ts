@@ -431,6 +431,13 @@ export const visit = pgTable(
     followUpBy: uuid('follow_up_by'),
     followUpAt: timestamp('follow_up_at', { withTimezone: true }),
     followUpAppointmentId: uuid('follow_up_appointment_id'),
+    /** day = exact date; week / month = rough ("after 15 days", "after 1 month"), on that week or month of the calendar */
+    followUpPrecision: text('follow_up_precision'),
+    /** e.g. "2:6" = 2nd Saturday of the month */
+    followUpPattern: text('follow_up_pattern'),
+    /** CORE "Follow-up schedules" FUS code, and its later steps */
+    followUpSchedule: text('follow_up_schedule'),
+    followUpPlan: jsonb('follow_up_plan').$type<{ code: string; label: string; date: string; precision: 'day' | 'week' | 'month'; optional: boolean }[]>(),
   },
   (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
 );

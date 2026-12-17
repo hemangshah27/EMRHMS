@@ -8,6 +8,13 @@ ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_note" text;--> statement
 ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_by" uuid;--> statement-breakpoint
 ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_appointment_id" uuid;--> statement-breakpoint
+-- day = exact date; week / month = a rough follow-up ("after 15 days", "after 1 month") shown on that week or month
+ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_precision" text;--> statement-breakpoint
+-- a pattern such as 2nd Saturday: "2:6" (week 1-4 or -1 for the last, weekday 0 = Sunday)
+ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_pattern" text;--> statement-breakpoint
+-- after-surgery schedule (CORE "Follow-up schedules", FUS code) and its later steps [{code, label, date, precision, optional}]
+ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_schedule" text;--> statement-breakpoint
+ALTER TABLE "visit" ADD COLUMN IF NOT EXISTS "follow_up_plan" jsonb;--> statement-breakpoint
 ALTER TABLE "patient" ADD COLUMN IF NOT EXISTS "email" text;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "visit_send" (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
