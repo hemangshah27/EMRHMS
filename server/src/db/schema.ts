@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -572,6 +573,8 @@ export const bill = pgTable(
     packageId: uuid('package_id'),
     /** Who approved a discount above the limit with their PIN (RUL-083). */
     discountApprovedBy: uuid('discount_approved_by'),
+    /** SRV services, MED medicines given at the desk (RUL-105) */
+    kind: text('kind').notNull().default('SRV'),
   },
   (t) => [index('bill_patient_idx').on(t.patientId), index('bill_date_idx').on(t.branchId, t.billDate)],
 );
@@ -863,4 +866,81 @@ export const dayClose = pgTable(
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('day_close_date_idx').on(t.branchId, t.closeDate)],
+);
+
+/* ------------------------------------------------------------------ medicines (17 Dec 2026) */
+
+/**
+ * What a medicine is (one row per RX-01 option, shipped or the clinic's own RX-01-Lnnnn): its form (RX-03)
+ * and contents (CORE "Medicine contents" MCT codes, plus typed words for anything not in that list).
+ * Brand names differ; the contents say what it is, so search, doubles and allergy checks go by them.
+ */
+export const medicineInfo = pgTable('medicine_info', {
+  medCode: text('med_code').primaryKey(),
+  form: text('form'),
+  contents: text('contents').array().notNull().default(sql`'{}'::text[]`),
+  contentsText: text('contents_text'),
+  /** Pack (RUL-105, see shared/src/dispense.ts): piece / ml / gram / whole, what one pack holds, its name and price */
+  packKind: text('pack_kind'),
+  packSize: doublePrecision('pack_size'),
+  packName: text('pack_name'),
+  pricePaise: integer('price_paise'),
+  /** may a pack be opened and sold by the piece / gram */
+  sellLoose: boolean('sell_loose'),
+  /** ml in one teaspoon / grams in one dose of powder */
+  doseAmount: doublePrecision('dose_amount'),
+  updatedBy: uuid('updated_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A medicine's standard values (RUL-096): filled in when it is picked, so most lines are one pick. Kept per
+ * specialty (RUL-103; '' = the whole clinic): the same drug is given differently by an eye doctor and a GP.
+ */
+export const medicineStandard = pgTable(
+  'medicine_standard',
+  {
+    medCode: text('med_code').notNull(),
+    specialty: text('specialty').notNull().default(''),
+    dose: text('dose'),
+    often: text('often'),
+    durNum: text('dur_num'),
+    durCode: text('dur_code'),
+    eye: text('eye'),
+    /** RX-07 instruction codes (food timing ...) */
+    notes: text('notes').array().notNull().default(sql`'{}'::text[]`),
+    updatedBy: uuid('updated_by'),
+    updatedByName: text('updated_by_name'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.medCode, t.specialty] })],
+);
+
+/**
+ * Medicines given at the desk (RUL-105): one row per ticked prescription line on a medicine bill. 'billed'
+ * until the bill is paid in full, then 'out' (taken from stock). A cancelled bill makes its rows 'void'
+ * (not yet out) or 'returned' (back into stock). The pharmacy module (PHA) reads these as stock-out and
+ * fills batch_id (first expiry, first out).
+ */
+export const medicineDispense = pgTable(
+  'medicine_dispense',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    visitId: uuid('visit_id').references(() => visit.id),
+    billId: uuid('bill_id').references(() => bill.id),
+    entryId: text('entry_id'),
+    medCode: text('med_code').notNull(),
+    qty: doublePrecision('qty').notNull(),
+    unit: text('unit').notNull(),
+    packs: doublePrecision('packs'),
+    pieces: doublePrecision('pieces'),
+    amountPaise: integer('amount_paise').notNull(),
+    status: text('status').notNull(),
+    batchId: uuid('batch_id'),
+    outAt: timestamp('out_at', { withTimezone: true }),
+    createdBy: uuid('created_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('medicine_dispense_visit_idx').on(t.visitId), index('medicine_dispense_med_idx').on(t.medCode, t.status)],
 );

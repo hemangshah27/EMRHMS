@@ -11,6 +11,7 @@ import { HttpError, actorOf, parse, requireAccess } from '../http.js';
 import { formatBillNo, formatReceiptNo, nextNumber, todayLocal, yy } from '../core/numbering.js';
 import { orgCode } from '../core/org.js';
 import { approveDiscount, packageOf } from './money.js';
+import { cancelDispense, stockOut } from './dispense.js';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
 
@@ -27,7 +28,7 @@ export function computeTotals(items: { qty: number; rate: number }[], discount?:
   return { subtotal, discount: disc, total: subtotal - disc };
 }
 
-async function addPayment(
+export async function addPayment(
   db: DbOrTx,
   b: { id: string; organisationId: string; totalPaise: number; paidPaise: number },
   p: { method: string; amount: number; reference?: string | null },
@@ -46,10 +47,12 @@ async function addPayment(
     .returning();
   const paid = b.paidPaise + amount;
   await db.update(bill).set({ paidPaise: paid, status: paid >= b.totalPaise ? BILL_STATUS.settled : BILL_STATUS.pending }).where(eq(bill.id, b.id));
+  // medicines given at the desk leave stock only once their bill is paid in full (RUL-105)
+  if (paid >= b.totalPaise) await stockOut(db, b.id);
   return row!;
 }
 
-async function billDetail(db: DbOrTx, id: string, orgId: string) {
+export async function billDetail(db: DbOrTx, id: string, orgId: string) {
   const [b] = await db.select().from(bill).where(and(eq(bill.id, id), eq(bill.organisationId, orgId)));
   if (!b) throw new HttpError(404, 'Bill not found');
   const items = await db.select().from(billItem).where(eq(billItem.billId, b.id)).orderBy(asc(billItem.position));
@@ -175,6 +178,7 @@ export function billingRoutes(app: FastifyInstance, ctx: AppContext) {
     await ctx.db.update(bill).set({ status: BILL_STATUS.cancelled, cancelledAt: new Date(), cancelledBy: me.id, cancelReason: reason }).where(eq(bill.id, b.id));
     // procedures from the visit wait for a new bill again
     await ctx.db.update(visitCharge).set({ billId: null }).where(eq(visitCharge.billId, b.id));
+    await cancelDispense(ctx.db, b.id);
     await logActivity(ctx.db, actorOf(req), {
       action: 'bill.cancel',
       entity: 'bill',

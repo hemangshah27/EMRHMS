@@ -42,8 +42,11 @@ export interface RepeatGroup {
   repeat: true;
   title: string;
   parts: FieldUse[];
-  /** 'family': a tick list of conditions, each ticked one opens relation chips (F, M, Bro ...) (M3). */
-  display?: 'family';
+  /**
+   * 'family': a tick list of conditions, each ticked one opens relation chips (F, M, Bro ...) (M3).
+   * 'medicines': the medicine line (medicines.ts): form-aware boxes, short forms, standard values, checks (RUL-095).
+   */
+  display?: 'family' | 'medicines';
   /**
    * Ready "bunch" of the clinic's most used options for the first field, ticked to add a line
    * (user request 16 Dec 2026). Each user can switch it off for a plain list.
@@ -139,8 +142,10 @@ export const CASE_PAPER: SectionLayout[] = [
         repeat: true,
         title: 'Prescription',
         bunch: 'Common medicines',
+        display: 'medicines',
         parts: [
           { field: 'RX-01', kind: 'search', eye: true, hint: 'medicine name' },
+          { field: 'RX-03', kind: 'one', label: 'Form', hint: 'form' },
           { field: 'RX-02', kind: 'search', label: 'Dose', hint: 'dose, e.g. 1 drop' },
           { field: 'RX-09', kind: 'one', label: 'Frequency', hint: 'how often' },
           { field: 'RX-05', kind: 'number-unit', label: 'For' },

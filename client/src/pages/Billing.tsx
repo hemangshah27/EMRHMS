@@ -21,6 +21,8 @@ export type BillDetail = {
   bill: {
     id: string;
     billNo: string;
+    /** SRV services, MED medicines given at the desk (RUL-105) */
+    kind?: string;
     billDate: string;
     subtotalPaise: number;
     discountPaise: number;

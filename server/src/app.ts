@@ -26,6 +26,8 @@ import { flagRoutes } from './routes/flags.js';
 import { printRoutes } from './routes/prints.js';
 import { frontDeskRoutes } from './routes/frontdesk.js';
 import { moneyRoutes } from './routes/money.js';
+import { medicineRoutes } from './routes/medicines.js';
+import { dispenseRoutes } from './routes/dispense.js';
 import { keyRoutes } from './routes/keys.js';
 import { ruleRoutes } from './routes/rules.js';
 import { timelineRoutes } from './routes/timeline.js';
@@ -93,6 +95,8 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   printRoutes(app, ctx);
   frontDeskRoutes(app, ctx);
   moneyRoutes(app, ctx);
+  medicineRoutes(app, ctx);
+  dispenseRoutes(app, ctx);
 
   // In production the server also serves the built browser app.
   if (existsSync(ctx.config.clientDistDir)) {

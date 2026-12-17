@@ -730,3 +730,48 @@ button.revisit { white-space: nowrap; }
 /* grouped pick: wheel / arrow highlight */
 .grouped-pop .chip.hi { outline: 2px solid var(--accent, #0b6e99); outline-offset: 1px; }
 .grouped-help { display: block; padding-top: 0.3rem; border-top: 1px solid var(--line); }
+/* medicines line (RUL-095, 17 Dec 2026) */
+.warn { color: #8a5a00; font-weight: 600; }
+.nowrap { white-space: nowrap; }
+.warn-box { margin-top: 0.4rem; padding: 0.5rem 0.7rem; border: 1px solid #f0c36d; background: #fff7e6; border-radius: 6px; }
+.warn-box ul { margin: 0.2rem 0 0.4rem 1.1rem; padding: 0; }
+table.med-table td { vertical-align: middle; }
+table.med-table tr.med-line td { border-bottom: none; padding-bottom: 0.1rem; }
+table.med-table tr.med-says td { padding-top: 0; color: #33424f; }
+.med-picked { flex-wrap: wrap; }
+.form-tag { font-size: 0.7rem; font-weight: 600; padding: 0 0.35rem; border-radius: 4px; background: #eef1f4; color: #4a5866; }
+.form-tag.site-eye { background: #e3f1f8; color: #0b5b7f; }
+.form-tag.site-mouth { background: #eef6e9; color: #2f6b1d; }
+.form-tag.site-skin { background: #f6efe6; color: #7a4d14; }
+input.numbox.eyebox { width: 3.4rem; text-align: center; cursor: pointer; }
+input.numbox.dosebox { width: 3.2rem; }
+input.numbox.short { width: 6.4rem; text-align: left; }
+input.numbox.foodbox { width: 7.4rem; text-align: left; cursor: pointer; }
+.shortbox { display: inline-flex; flex-direction: column; }
+.short-err { max-width: 16rem; font-weight: 400; }
+.med-dropdown { min-width: 420px; }
+.med-dropdown li.hi { background: #e3f1f8; }
+.first-use { margin: 0.3rem 0 0.4rem; padding: 0.5rem 0.7rem; border: 1px solid #9ccbe2; background: #f5fafd; border-radius: 6px; display: flex; flex-direction: column; gap: 0.35rem; }
+.first-use .fu-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.first-use .fu-label { width: 5.5rem; font-size: 0.8rem; color: #5b6875; }
+.first-use .chip { font-size: 0.8rem; }
+.first-use .fu-other { width: 16rem; }
+select.med-note { max-width: 7rem; font-size: 0.8rem; }
+.shortbox { position: relative; }
+.ready-list { min-width: 360px; max-height: 340px; }
+.ready-list .code { display: inline-block; min-width: 4.6rem; font-weight: 600; }
+/* medicines given at the desk (RUL-105) */
+table.med-table .desk-cells { float: right; display: inline-flex; gap: 0.35rem; align-items: center; margin-left: 0.8rem; }
+table.med-table .desk-cells.off { opacity: 0.55; }
+table.med-table input.desk-qty { width: 3.4rem; padding: 0.1rem 0.3rem; }
+table.med-table input.desk-amt { width: 4.4rem; padding: 0.1rem 0.3rem; }
+.med-bill-bar { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; margin-top: 0.5rem; padding: 0.4rem 0.6rem; background: #f4f8fb; border: 1px solid #d6e2ec; border-radius: 6px; }
+.pack-box input.num { width: 4.5rem; }
+.pack-box input.short { width: 6rem; }
+/* keep the medicine line inside the section card next to Clinical assist */
+table.med-table input.dosebox { width: 2.6rem; }
+table.med-table td { padding-left: 0.3rem; padding-right: 0.3rem; }
+table.med-table [data-box="often"], table.med-table [data-box="dur"] { width: 5.6rem; }
+table.med-table td:first-child { max-width: 16rem; }
+table.med-table select { max-width: 6.5rem; }
+table.med-table .pack-box select { max-width: none; }
