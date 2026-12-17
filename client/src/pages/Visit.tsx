@@ -186,13 +186,13 @@ export function VisitPage({ me }: { me: SessionUser }) {
     <VisitIdContext.Provider value={visit.id}>
     <CaseLists.Provider value={caseLists}>
     <div className={eyeClinic ? 'eye-visit' : ''}>
-      <div className="card sticky">
+      <div className="card sticky visit-head">
         <div className="row between wrap">
-          <div>
+          <div className="vh-id">
             <h2>
               <Link to={`/patients/${patient.id}`}>{patient.name}</Link> <span className="muted">{ageSex(patient)}</span>
-            </h2>
-            <span className="code">{patient.patientNo}</span> · visit {visit.visitDate} #{visit.queueNo} · {visit.reasons ? reasonText(visit.reasons.split(','), core.data?.visitReasons) : labelOf(visit.reason)} · {labelOf(visit.status)}
+            </h2>{' '}
+            <span className="code">{patient.patientNo}</span> · visit {visit.visitDate} #{visit.queueNo} · {(visit.reasons || visit.reason) && <>{visit.reasons ? reasonText(visit.reasons.split(','), core.data?.visitReasons) : labelOf(visit.reason)} · </>}{labelOf(visit.status)}
             {d.data.doctorName && <> · {/^dr\b/i.test(d.data.doctorName) ? "" : "Dr "}{d.data.doctorName}</>}
             {visit.status !== VISIT_STATUS.cancelled && visit.visitDate === new Date().toLocaleDateString('en-CA') && (
               <> · Now at <VisitArea visitId={visit.id} canEdit={mayMove} /></>
@@ -228,10 +228,12 @@ export function VisitPage({ me }: { me: SessionUser }) {
         </div>
         {msg && <p className="error">{msg}</p>}
         <LockBar />
+        <div className="head-lines">
         <ReasonLine visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         <OccupationLine patientId={patient.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
         <FlagsLine patientId={patient.id} visitId={visit.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.reports)} />
         {history.data && <HeaderStrip patientId={patient.id} h={history.data} canClear={canEdit(me, SECTION.diagnosisRx)} onChanged={() => history.refetch()} />}
+        </div>
       </div>
       {eyeClinic ? (
         <div className="visit-split">
@@ -940,7 +942,7 @@ function IcdPick({ values, value, editable, onPick }: { values: Val[]; value: st
   const hits = !icd ? [] : q.trim() ? icd.search(q) : suggestion ? icd.block(suggestion) : [];
   return (
     <span className="search-pick">
-      <input value={q} placeholder="ICD-10 code or words" onFocus={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))} onBlur={() => setTimeout(() => setOpen(false), 150)} />
+      <input value={q} placeholder="ICD-10 code or words" onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onChange={(e) => (setQ(e.target.value), setOpen(true))} onBlur={() => setTimeout(() => setOpen(false), 150)} />
       {open && hits.length > 0 && (
         <ul className="dropdown">
           {hits.map((h) => (

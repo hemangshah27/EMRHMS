@@ -267,7 +267,7 @@ function BioPrint({ obs }: { obs: Obs[] }) {
         {BOTH.filter((eye) => e.values.some((v) => v.eye === eye)).map((eye) => (
           <tr key={eye}>
             <td>
-              <b>{eye}</b> {labelOf(first(e, 'AT-14', eye)?.code)}
+              <b>{eye}</b> {(e?.values ?? []).filter((v) => v.field === 'AT-14' && v.eye === eye).map((v) => labelOf(v.code)).join(', ')}
             </td>
             <td>{n(eye, BIO_CODES.al)}</td>
             <td>

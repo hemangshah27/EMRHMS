@@ -8,6 +8,7 @@ import { canEdit, canView } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
 import { ExpectedWait } from '../clinical/Timeline';
+import { Board, type Box } from '../clinical/Board';
 import { FamilyCard, FamilyReminder, type FamilyPick } from '../clinical/Family';
 import { MobileCheck, openFollowUpMessageRegister } from '../clinical/MobileCheck';
 import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
@@ -54,12 +55,10 @@ export function PatientsPage({ me }: { me: SessionUser }) {
   if (!canEdit(me, SECTION.registration)) return list;
   return (
     <NewPatientPage
-      aside={
-        <div className="stack">
-          {list}
-          <UpcomingAppointments />
-        </div>
-      }
+      extra={[
+        { id: 'patients', title: 'Patients', node: list },
+        { id: 'upcoming', title: 'Upcoming appointments', node: <UpcomingAppointments /> },
+      ]}
     />
   );
 }
@@ -243,7 +242,7 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
       </label>
       <MobileBox label={t('mobile')} value={f.mobile} onChange={set('mobile')} required={rules.on('RUL-001')} />
       <MobileBox label="Other mobile" value={f.altMobile} onChange={set('altMobile')} />
-      {afterMobile && <div className="span2">{afterMobile}</div>}
+      {afterMobile && <div className="span4">{afterMobile}</div>}
       <label className="span2">
         {t('city')}
         <input value={f.city} onChange={set('city')} />
@@ -301,7 +300,7 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
   );
 }
 
-export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
+export function NewPatientPage({ extra }: { extra?: Box[] } = {}) {
   const nav = useNavigate();
   const qc = useQueryClient();
   const lists = useCoreLists();
@@ -322,7 +321,6 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
   const [reasons, setReasons] = useState<string[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [err, setErr] = useState('');
-  const [side, flipSide] = useFormSide();
   useKeyAction('new-patient', () => document.querySelector<HTMLInputElement>('.reg-form input')?.focus());
   const [dups, setDups] = useState<{ id: string; patientNo: string; name: string; mobile: string | null; dob: string | null }[] | null>(null);
   const [familyPick, setFamilyPick] = useState<FamilyPick | null>(null);
@@ -357,8 +355,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
     }
   };
 
-  return (
-    <div className={`reg-layout ${side}`}>
+  const form = (
     <form
       className="card reg-form"
       data-enter-next
@@ -367,12 +364,7 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
         void save();
       }}
     >
-      <div className="row between">
-        <h2>{t('newPatient')}</h2>
-        <button type="button" className="link small" title="Show the form on the other side of the screen" onClick={() => flipSide()}>
-          ⇄ move form {side === 'form-left' ? 'right' : 'left'}
-        </button>
-      </div>
+      <h2>{t('newPatient')}</h2>
       <div className="shortcuts">Point at a drop-down or date and turn the mouse wheel to choose · Enter / Tab next box · Shift+Tab back · arrows change a drop-down · Enter on Register saves</div>
       <PatientFields
         f={f}
@@ -444,22 +436,9 @@ export function NewPatientPage({ aside }: { aside?: React.ReactNode } = {}) {
       {!mobilesOk(f, rules) && <span className="muted"> Check the mobile number.</span>}
       {reasonNeeded && !reasons.length && <span className="muted"> Tick the reason for visit.</span>}
     </form>
-    {aside ?? <UpcomingAppointments />}
-    </div>
   );
-}
-
-/** Which side the registration form sits on; remembered on this PC. */
-function useFormSide(): ['form-left' | 'form-right', () => void] {
-  const [side, setSide] = useState<'form-left' | 'form-right'>(() => (localStorage.getItem('avc.regSide') === 'form-right' ? 'form-right' : 'form-left'));
-  return [
-    side,
-    () => {
-      const next = side === 'form-left' ? 'form-right' : 'form-left';
-      localStorage.setItem('avc.regSide', next);
-      setSide(next);
-    },
-  ];
+  const boxes: Box[] = [{ id: 'form', title: t('newPatient'), node: form }, ...(extra ?? [{ id: 'upcoming', title: 'Upcoming appointments', node: <UpcomingAppointments /> }])];
+  return <Board screen="R2" boxes={boxes} defaultLayout={{ cols: [{ w: 3, boxes: ['form'] }, { w: 2, boxes: boxes.slice(1).map((b) => b.id) }] }} />;
 }
 
 type Upcoming = { days: number; appointments: { appointment: { id: string; startAt: string; name: string | null; mobile: string | null; status: string; patientId: string | null; reason: string | null }; patientNo: string | null; patientName: string | null; doctorName: string | null }[] };

@@ -51,6 +51,8 @@ export const appUser = pgTable('app_user', {
   language: text('language').notNull().default('en'),
   /** This user's own F1 to F12 keys, { F1: 'appointment', ... }; null = the clinic defaults (CORE "Function keys"). */
   functionKeys: jsonb('function_keys').$type<Record<string, string>>(),
+  /** Each user's own arrangement of the boxes on each screen (Dec 2026): { [screen code]: { cols: { w, boxes[] }[] } }. */
+  layouts: jsonb('layouts').$type<Record<string, unknown>>(),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

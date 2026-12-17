@@ -91,15 +91,17 @@ for members not seen in a year.
 
 ## Approved backlog (16 Dec) and PR plan
 
-PR 7 holds everything above. The rest goes in later PRs, in this order. Every item gets an on/off rule (RUL).
+PR 7 holds everything above. The rest goes in later PRs, in this order. Every item gets an on/off rule (RUL) in the related Settings section; extra inputs show only when it is on.
 
 | PR | Items | Status |
 |---|---|---|
 | A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | Built |
-| B. Front desk | QR token slip, quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, large text / high contrast | To do |
-| C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit | To do |
-| D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area | To do |
-| E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients | To do |
+| A2. Full width | Full-width screens, boxes each user can arrange and lock (RUL-021), two-line case paper header, eye status ticks | PR 8 |
+| B. Front desk | Quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, large text / high contrast, one-box search across names, mobiles, bills and diagnoses (with Ctrl+K), mobile number change history, allergy / high-risk red banner on every screen and print, Report a problem button (screenshot + screen code + patient) | To do |
+| C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit, price list with effective dates (old bills keep old rates) | To do |
+| D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area, doctor leave / holiday calendar that blocks and moves bookings, patient visit summary in their language (print / WhatsApp) | To do |
+| E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients, on-screen signature for consent and registration, full record PDF export for the patient, opening / closing daily checklist | To do |
+| Token plan | QR, printed and simple tokens, displays, camera attendance: planned first in its own thread, sized to the setup | Planning |
 
 ## Section toolbar, Undo, drafts, visit lock (PR A)
 
@@ -119,3 +121,11 @@ while the cursor is in that section:
 Copying or applying only fills the form; nothing is saved until Save. "Add" keeps what is there and fills the
 rest (repeat lines are added). Unsaved changes are kept on the PC while typing and offered back when the case
 paper is opened again (RUL-019). Templates live in table case_template and are retired, never deleted.
+
+## Full width and arranged boxes (17 Dec)
+
+Screens now use the whole width; the new patient form spreads into 4 or 6 columns as its box gets wider, so on a
+1920-wide screen R2 needs no scrolling. Each user can press **🔓 Arrange boxes** (top right of R2 Patients and
+G2 Reports), drag a box by its blue bar into another column or place (or use ◀ ▲ ▼ ▶), pick 1 to 4 columns and
+widen or narrow each (− +), then **🔒 Lock**. The arrangement is saved on the server for that user and follows
+them to any PC; **Default** puts the screen back. Switched by RUL-021. More screens get boxes as they are built.

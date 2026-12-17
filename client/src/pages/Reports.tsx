@@ -6,6 +6,7 @@ import { FlagActions, fmtDay, type Flag, type FlagKind } from '../clinical/Flags
 import { canEdit } from '../App';
 import { t } from '../i18n';
 import { fmtMin } from '../clinical/Timeline';
+import { Board } from '../clinical/Board';
 
 type Day = {
   date: string;
@@ -19,12 +20,16 @@ type Day = {
 
 export function ReportsPage({ me }: { me: SessionUser }) {
   return (
-    <>
-      <DaySummary />
-      <TimelineReport />
-      <RecallList me={me} />
-      <OccupationReport />
-    </>
+    <Board
+      screen="G2"
+      boxes={[
+        { id: 'day', title: 'Day summary', node: <DaySummary /> },
+        { id: 'timeline', title: 'Patient time and waiting', node: <TimelineReport /> },
+        { id: 'recall', title: 'Recall list', node: <RecallList me={me} /> },
+        { id: 'occupation', title: 'Patients by occupation', node: <OccupationReport /> },
+      ]}
+      defaultLayout={{ cols: [{ w: 1, boxes: ['day', 'timeline', 'recall', 'occupation'] }] }}
+    />
   );
 }
 
