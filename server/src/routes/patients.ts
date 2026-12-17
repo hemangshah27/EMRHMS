@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
-import { CancelRequest, FamilyLinkRequest, PatientInput, RegisterPatientRequest, SECTION, dobFromAge, normalizeMobile, type PatientInput as PatientInputT } from '@avc/shared';
+import { CancelRequest, FamilyLinkRequest, PatientInput, RegisterPatientRequest, SECTION, dobFromAge, normalizeMobile, phoneRule, type PatientInput as PatientInputT } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { bill, patient, visit } from '../db/schema.js';
@@ -12,21 +12,38 @@ import { createVisit } from './visits.js';
 import { ruleValues } from './rules.js';
 import { attachToFamily, familyOf, leaveFamily, onSameMobile } from '../core/family.js';
 import { recordMobileChange } from './frontdesk.js';
+import { cleanPayerDetails, countryCodes, payerFields } from '../core/contact.js';
 
 /**
  * Screen rules for patient details (Settings > Rules): mobile needed (RUL-001), digits without the country
- * code (RUL-002), country code (RUL-003). Numbers are kept without the country code.
+ * code (RUL-002), default country code (RUL-003), country picker (RUL-087, CORE "Country codes"),
+ * payer details (RUL-089) and their Required boxes (RUL-090). Numbers are kept without the country code.
  */
 async function applyMobileRules(db: DbOrTx, values: ReturnType<typeof patientValues>) {
   const rules = await ruleValues(db);
   const digits = rules.num('RUL-002', 10);
   const cc = rules.num('RUL-003', 91);
+  const picker = rules.on('RUL-087', true);
+  const countries = picker ? await countryCodes(db) : [];
   if (!values.mobile && rules.on('RUL-001')) throw new HttpError(400, 'Mobile number is needed (Settings > Rules RUL-001)');
-  for (const k of ['mobile', 'altMobile'] as const) {
-    const n = normalizeMobile(values[k], digits, cc);
+  for (const [k, ck] of [
+    ['mobile', 'mobileCc'],
+    ['altMobile', 'altMobileCc'],
+  ] as const) {
+    if (!picker || !values[k]) values[ck] = null;
+    if (values[ck] && !countries.some((c) => c.code === values[ck])) throw new HttpError(400, `Unknown country code ${values[ck]}`);
+    const r = phoneRule(values[ck], countries, cc, digits);
+    const n = normalizeMobile(values[k], r.min, r.dial, r.max);
     if (!n.ok) throw new HttpError(400, k === 'altMobile' ? `Other mobile: ${n.error}` : n.error);
     values[k] = n.local;
   }
+  if (rules.on('RUL-089', true) && values.payerType && values.payerType !== 'PAY-01') {
+    const p = cleanPayerDetails(await payerFields(db), values.payerType, values.payerDetails, rules.on('RUL-090'));
+    if (!p.ok) throw new HttpError(400, p.error);
+    values.payerDetails = p.value;
+  } else if (!values.payerType || values.payerType === 'PAY-01') values.payerDetails = null;
+  // rule off: leave the saved payer details as they are
+  else delete (values as Partial<typeof values>).payerDetails;
   return rules;
 }
 
@@ -39,12 +56,15 @@ function patientValues(p: PatientInputT) {
     dobEstimated: !p.dob,
     mobile: p.mobile || null,
     altMobile: p.altMobile || null,
+    mobileCc: p.mobileCc || null,
+    altMobileCc: p.altMobileCc || null,
     address: p.address ?? null,
     city: p.city ?? null,
     bloodGroup: p.bloodGroup ?? null,
     referralType: p.referralType ?? null,
     referredBy: p.referredBy ?? null,
     payerType: p.payerType ?? null,
+    payerDetails: (p.payerDetails ?? null) as Record<string, string> | null,
     occupation: p.occupation?.length ? p.occupation.join(',') : null,
     allergies: p.allergies ?? null,
     riskNote: p.riskNote ?? null,

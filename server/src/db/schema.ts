@@ -317,6 +317,9 @@ export const patient = pgTable(
     dobEstimated: boolean('dob_estimated').notNull().default(false),
     mobile: text('mobile'),
     altMobile: text('alt_mobile'),
+    /** Country of each number (CORE "Country codes" CCD-xx); null = the clinic's default country (RUL-003). */
+    mobileCc: text('mobile_cc'),
+    altMobileCc: text('alt_mobile_cc'),
     address: text('address'),
     city: text('city'),
     bloodGroup: text('blood_group'),
@@ -325,6 +328,8 @@ export const patient = pgTable(
     referredBy: text('referred_by'),
     /** PAY-xx payer type */
     payerType: text('payer_type'),
+    /** Payer details (RUL-089): CORE "Payer details" field key -> value, e.g. { insurer, policyNo, validTill }. */
+    payerDetails: jsonb('payer_details').$type<Record<string, string>>(),
     /** Occupations, comma separated: OCC-xx (CORE list), the clinic's own OCC-Lxx, OCV-xx for what a driver drives (M3) */
     occupation: text('occupation'),
     /** Who last set the occupation (reception, optometrist, doctor ...) and when. */

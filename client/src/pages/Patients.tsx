@@ -2,11 +2,11 @@ import { setSelected, useKeyAction, useSelectPatient } from '../keys';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { SECTION, ageFrom, normalizeMobile, paiseToRupees, type SessionUser } from '@avc/shared';
+import { SECTION, ageFrom, normalizeMobile, paiseToRupees, phoneRule, type CountryCode, type SessionUser } from '@avc/shared';
 import { ApiError, api, errorText, fmtDate } from '../api';
 import { canEdit, canView } from '../App';
 import { t } from '../i18n';
-import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
+import { labelOf, seedLabels, useCoreLists, useRules, type PayerField } from '../lists';
 import { ExpectedWait } from '../clinical/Timeline';
 import { Board, type Box } from '../clinical/Board';
 import { FamilyCard, FamilyReminder, type FamilyPick } from '../clinical/Family';
@@ -27,6 +27,9 @@ export type Patient = {
   dobEstimated: boolean;
   mobile: string | null;
   altMobile: string | null;
+  mobileCc?: string | null;
+  altMobileCc?: string | null;
+  payerDetails?: Record<string, string> | null;
   address: string | null;
   city: string | null;
   bloodGroup: string | null;
@@ -119,6 +122,9 @@ type Form = {
   dob: string;
   mobile: string;
   altMobile: string;
+  mobileCc: string;
+  altMobileCc: string;
+  payerDetails: Record<string, string>;
   address: string;
   city: string;
   bloodGroup: string;
@@ -141,6 +147,9 @@ function toForm(p?: Patient): Form {
     dob: p?.dob && !p.dobEstimated ? p.dob : '',
     mobile: p?.mobile ?? '',
     altMobile: p?.altMobile ?? '',
+    mobileCc: p?.mobileCc ?? '',
+    altMobileCc: p?.altMobileCc ?? '',
+    payerDetails: p?.payerDetails ?? {},
     address: p?.address ?? '',
     city: p?.city ?? '',
     bloodGroup: p?.bloodGroup ?? '',
@@ -165,6 +174,9 @@ function toInput(f: Form) {
     ageYears: f.dob ? null : f.ageYears ? Number(f.ageYears) : null,
     mobile: n(f.mobile),
     altMobile: n(f.altMobile),
+    mobileCc: n(f.mobileCc),
+    altMobileCc: n(f.altMobileCc),
+    payerDetails: f.payerType && f.payerType !== 'PAY-01' ? f.payerDetails : null,
     address: n(f.address),
     city: n(f.city),
     bloodGroup: n(f.bloodGroup),
@@ -179,33 +191,142 @@ function toInput(f: Form) {
   };
 }
 
-/** Mobile number checked as it is typed: digits without the country code (rules RUL-002, RUL-003). */
-function MobileBox({ label, value, onChange, required }: { label: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; required?: boolean }) {
+/** Digits rule for a box: the picked country (RUL-087, CORE "Country codes") or the clinic's default (RUL-002, RUL-003). */
+function useMobileRule(cc: string) {
   const rules = useRules();
-  const digits = rules.num('RUL-002', 10);
-  const cc = rules.num('RUL-003', 91);
-  const n = value.trim() ? normalizeMobile(value, digits, cc) : null;
+  const lists = useCoreLists();
+  const picker = rules.on('RUL-087', true);
+  return phoneRule(picker ? cc : '', lists.data?.countryCodes ?? [], rules.num('RUL-003', 91), rules.num('RUL-002', 10));
+}
+
+/**
+ * Mobile number checked as it is typed: digits without the country code. With the country picker on (RUL-087)
+ * a small box before the number picks the country (default: the clinic's own, Settings > Rules RUL-003).
+ */
+function MobileBox({ label, value, onChange, cc, onCc, required }: { label: string; value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void; cc: string; onCc: (cc: string) => void; required?: boolean }) {
+  const rules = useRules();
+  const lists = useCoreLists();
+  const picker = rules.on('RUL-087', true) && !!lists.data?.countryCodes.length;
+  const r = useMobileRule(cc);
+  const n = value.trim() ? normalizeMobile(value, r.min, r.dial, r.max) : null;
   const typed = value.replace(/\D/g, '').length;
+  const want = r.min === r.max ? `${r.min}` : `${r.min}-${r.max}`;
   return (
-    <label>
+    <label className="mobile-box">
       <span>
-        {label} {required && '*'} <span className="muted small">({digits} digits)</span>
+        {label} {required && '*'} <span className="muted small">({want} digits{r.whatsapp ? '' : ', no WhatsApp'})</span>
       </span>
-      <input inputMode="tel" className={n && !n.ok ? 'bad' : ''} value={value} onChange={onChange} placeholder={`${digits} digits, +${cc} not needed`} />
-      {n && !n.ok && <span className="error small">{typed}/{digits} digits</span>}
+      <span className="mobile-row">
+        {picker && (
+          <select className="cc" value={cc} onChange={(e) => onCc(e.target.value)} title={r.country} aria-label={`${label} country`}>
+            <option value="">+{rules.num('RUL-003', 91)}</option>
+            {lists.data!.countryCodes.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.dial ? `+${c.dial}` : '+…'} {c.country}
+              </option>
+            ))}
+          </select>
+        )}
+        <input inputMode="tel" className={n && !n.ok ? 'bad' : ''} value={value} onChange={onChange} placeholder={r.dial ? `${want} digits, +${r.dial} not needed` : 'Number with its country code'} />
+      </span>
+      {n && !n.ok && <span className="error small">{typed}/{want} digits</span>}
     </label>
   );
 }
 
 /** True when the mobile boxes follow the rules (empty is fine unless RUL-001 needs one). */
-function mobilesOk(f: Form, rules: ReturnType<typeof useRules>) {
-  const digits = rules.num('RUL-002', 10);
-  const cc = rules.num('RUL-003', 91);
+function mobilesOk(f: Form, rules: ReturnType<typeof useRules>, countries: CountryCode[]) {
   if (rules.on('RUL-001') && !f.mobile.trim()) return false;
-  return [f.mobile, f.altMobile].every((m) => !m.trim() || normalizeMobile(m, digits, cc).ok);
+  const picker = rules.on('RUL-087', true);
+  return (
+    [
+      [f.mobile, f.mobileCc],
+      [f.altMobile, f.altMobileCc],
+    ] as const
+  ).every(([m, cc]) => {
+    if (!m.trim()) return true;
+    const r = phoneRule(picker ? cc : '', countries, rules.num('RUL-003', 91), rules.num('RUL-002', 10));
+    return normalizeMobile(m, r.min, r.dial, r.max).ok;
+  });
 }
 
-function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void; afterMobile?: React.ReactNode }) {
+/** Payer details (RUL-089): the CORE "Payer details" boxes for the picked payer, e.g. insurer, TPA, policy number. */
+function PayerBoxes({ f, patch }: { f: Form; patch?: (p: Partial<Form>) => void }) {
+  const lists = useCoreLists();
+  const rules = useRules();
+  if (!rules.on('RUL-089', true) || !f.payerType || f.payerType === 'PAY-01' || !patch) return null;
+  const fields = (lists.data?.payerFields ?? []).filter((x) => x.payers.includes(f.payerType));
+  if (!fields.length) return null;
+  const need = rules.on('RUL-090');
+  const setOne = (key: string, v: string) => patch({ payerDetails: { ...f.payerDetails, [key]: v } });
+  return (
+    <div className="span4 payer-boxes">
+      {fields.map((x) => {
+        const v = f.payerDetails[x.key] ?? '';
+        const opts = x.list ? (lists.data?.payerLists[x.list] ?? []) : [];
+        const id = `payer-${x.key}`;
+        return (
+          <label key={x.code}>
+            <span>
+              {x.label} {need && x.required && '*'}
+            </span>
+            {x.kind === 'date' ? (
+              <input type="date" value={v} onChange={(e) => setOne(x.key, e.target.value)} />
+            ) : x.kind === 'number' ? (
+              <input inputMode="decimal" value={v} onChange={(e) => setOne(x.key, e.target.value.replace(/[^\d.]/g, ''))} />
+            ) : (
+              <>
+                <input list={opts.length ? id : undefined} value={v} onChange={(e) => setOne(x.key, e.target.value)} placeholder={opts.length ? 'Pick or type' : ''} />
+                {opts.length > 0 && (
+                  <datalist id={id}>
+                    {opts.map((o) => (
+                      <option key={o.code} value={o.value} />
+                    ))}
+                  </datalist>
+                )}
+              </>
+            )}
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
+/** "+971 " before a number saved with another country (RUL-087); nothing for the clinic's default country. */
+function ccOf(cc: string | null | undefined, countries: CountryCode[] | undefined) {
+  const c = cc ? countries?.find((x) => x.code === cc) : undefined;
+  return c?.dial ? `+${c.dial} ` : '';
+}
+
+/** Saved payer details in one line on the patient page: "Star Health · Policy number 123 · valid till ...". */
+function PayerLine({ details }: { details: Record<string, string> }) {
+  const lists = useCoreLists();
+  const fields = lists.data?.payerFields ?? [];
+  const label = (k: string) => fields.find((x) => x.key === k)?.label ?? k;
+  const at = (k: string) => {
+    const i = fields.findIndex((x) => x.key === k);
+    return i < 0 ? 999 : i;
+  };
+  return (
+    <span className="payer-line">
+      {Object.entries(details).sort(([a], [b]) => at(a) - at(b)).map(([k, v]) => (
+        <span key={k}>
+          {' · '}
+          <span className="muted small">{label(k)}:</span> {v}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** True when Required payer boxes are filled (only when RUL-090 is on). */
+function payerOk(f: Form, rules: ReturnType<typeof useRules>, fields: PayerField[]) {
+  if (!rules.on('RUL-089', true) || !rules.on('RUL-090') || f.payerType === 'PAY-01') return true;
+  return fields.filter((x) => x.required && x.payers.includes(f.payerType)).every((x) => (f.payerDetails[x.key] ?? '').trim());
+}
+
+function PatientFields({ f, set, compact, setOcc, patch, afterMobile }: { f: Form; set: (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void; compact?: boolean; setOcc?: (codes: string[]) => void; patch?: (p: Partial<Form>) => void; afterMobile?: React.ReactNode }) {
   const lists = useCoreLists();
   const rules = useRules();
   return (
@@ -250,8 +371,8 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
           ))}
         </select>
       </label>
-      <MobileBox label={t('mobile')} value={f.mobile} onChange={set('mobile')} required={rules.on('RUL-001')} />
-      <MobileBox label="Other mobile" value={f.altMobile} onChange={set('altMobile')} />
+      <MobileBox label={t('mobile')} value={f.mobile} onChange={set('mobile')} cc={f.mobileCc} onCc={(cc) => patch?.({ mobileCc: cc })} required={rules.on('RUL-001')} />
+      <MobileBox label="Other mobile / phone" value={f.altMobile} onChange={set('altMobile')} cc={f.altMobileCc} onCc={(cc) => patch?.({ altMobileCc: cc })} />
       {afterMobile && <div className="span4">{afterMobile}</div>}
       <label className="span2">
         {t('city')}
@@ -288,6 +409,7 @@ function PatientFields({ f, set, compact, setOcc, afterMobile }: { f: Form; set:
           ))}
         </select>
       </label>
+      <PayerBoxes f={f} patch={patch} />
       <label>
         Prints in
         <select value={f.printLanguage} onChange={set('printLanguage')}>
@@ -387,6 +509,7 @@ export function NewPatientPage({ extra }: { extra?: Box[] } = {}) {
         set={set}
         compact
         setOcc={(codes) => setF({ ...f, occupation: codes })}
+        patch={(x) => setF((cur) => ({ ...cur, ...x }))}
         afterMobile={
           <FamilyReminder
             mobile={f.mobile}
@@ -445,11 +568,12 @@ export function NewPatientPage({ extra }: { extra?: Box[] } = {}) {
         </div>
       )}
       {err && <p className="error">{err}</p>}
-      <button className="primary" disabled={(consentNeeded && !consent) || !mobilesOk(f, rules) || (reasonNeeded && !reasons.length)}>
+      <button className="primary" disabled={(consentNeeded && !consent) || !mobilesOk(f, rules, lists.data?.countryCodes ?? []) || !payerOk(f, rules, lists.data?.payerFields ?? []) || (reasonNeeded && !reasons.length)}>
         {t('register')}
       </button>
       {consentNeeded && !consent && <span className="muted"> Tick the consent box to register.</span>}
-      {!mobilesOk(f, rules) && <span className="muted"> Check the mobile number.</span>}
+      {!mobilesOk(f, rules, lists.data?.countryCodes ?? []) && <span className="muted"> Check the mobile number.</span>}
+      {!payerOk(f, rules, lists.data?.payerFields ?? []) && <span className="muted"> Fill the payer boxes marked *.</span>}
       {reasonNeeded && !reasons.length && <span className="muted"> Tick the reason for visit.</span>}
     </form>
   );
@@ -564,7 +688,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
               {p.name} {p.nameLocal && <span className="muted">({p.nameLocal})</span>}
             </h2>
             <div>
-              <span className="code">{p.patientNo}</span> · {ageSex(p)} · {p.mobile ?? '—'} · {p.city ?? ''}
+              <span className="code">{p.patientNo}</span> · {ageSex(p)} · {p.mobile ? `${ccOf(p.mobileCc, lists.data?.countryCodes)}${p.mobile}` : '—'} · {p.city ?? ''}
               {p.oldId && (
                 <>
                   {' '}
@@ -578,6 +702,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
             <MobileCheck patientId={p.id} mobile={p.mobile} verifiedNumber={p.mobileVerifiedNumber} canEdit={canEdit(me, SECTION.registration)} onChanged={() => void d.refetch()} />
             <div className="muted">
               Registered {fmtDate(p.createdAt)} · consent {p.consentAt ? fmtDate(p.consentAt) : '—'} · {labelOf(p.payerType)}
+              {p.payerDetails && <PayerLine details={p.payerDetails} />}
             </div>
             <OccupationLine patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx)} />
             <FlagsLine patientId={p.id} canEdit={canEdit(me, SECTION.registration) || canEdit(me, SECTION.queue) || canEdit(me, SECTION.examination) || canEdit(me, SECTION.visionRefraction) || canEdit(me, SECTION.diagnosisRx) || canEdit(me, SECTION.reports)} />
@@ -593,7 +718,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
         {msg && <p className="muted">{msg}</p>}
         {edit && (
           <div>
-            <PatientFields f={edit} set={set} setOcc={(codes) => setEdit({ ...edit, occupation: codes })} />
+            <PatientFields f={edit} set={set} setOcc={(codes) => setEdit({ ...edit, occupation: codes })} patch={(x) => setEdit((cur) => (cur ? { ...cur, ...x } : cur))} />
             <div className="row">
               <button className="primary" onClick={saveEdit}>
                 {t('save')}

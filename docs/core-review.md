@@ -163,3 +163,12 @@ Every item has its tick in Settings > Rules (Z2): RUL-081..086. Reports RPT-38 a
 | Revenue by service and by patient for a period, with discount, paid and due, CSV | G2 Reports (RPT-38) | |
 
 Database: migration 0016_money (charge_rate_change, bill_package, day_close; bill.package_id, bill.discount_approved_by; app_user.approve_pin_hash).
+
+## New patient form: country codes, dates by part, payer details (17 Dec)
+
+The doctor's notes on the R2 screenshot. Each has a switch in Settings > Rules.
+
+- **Country code (RUL-087).** A small box before the mobile and the other phone picks the country (CORE "Country codes" CCD-01..21: dial code, fewest and most digits, WhatsApp yes/no). Empty = the clinic's default country. The record keeps the CCD code beside the number (migration 0017: `patient.mobile_cc`, `alt_mobile_cc`). The WhatsApp message uses each number's own country and skips a landline (CCD-02) for the other number. Settings > Rules RUL-003 now picks the default country by name and sets its digits in RUL-002.
+- **Dates by part (RUL-088).** The mouse wheel changes only the day, month or year under the pointer; the other parts stay (day 31 → 1 stays in the month, 29 Feb → 28 Feb in the next year). Up / down keys do the same on the part with the cursor (the browser's own); in an empty date box they start from today. Off = the whole date moves a day, as before. Works in every date box (client `wheel.ts`).
+- **Payer details (RUL-089, RUL-090).** When the payer is not Self pay, boxes from CORE "Payer details" (PYD-01..14) show for that payer: insurance company (INS list), TPA (TPA list), policy no., member / card ID, policy holder and relation (PHR), valid till, sum insured; company and employee ID for corporate; scheme (GVS: PM-JAY, MA card, CGHS, ECHS, ESIC, NPCBVI ...) and card no. for government schemes; sponsor for charity. Pick or type. Saved in `patient.payer_details`; shown on the patient page. RUL-090 (off) makes the Required boxes compulsory. Claim, pre-authorisation and approved amount belong to an admission or bill and come with HMS.
+- BP systolic / diastolic wheel goes with the vitals work (PR 11).

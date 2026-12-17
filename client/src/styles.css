@@ -715,3 +715,11 @@ button.revisit { white-space: nowrap; }
 .pkg-edit { border: 1px dashed var(--line); padding: 0.5rem; border-radius: 6px; margin-bottom: 0.6rem; }
 .top .who > button.no-shot { margin-right: 0.8rem; }
 .top .who > .search-btn { margin-right: 0.4rem; }
+
+/* New patient (R2, Dec 2026): country picker beside phone boxes (RUL-087), payer details (RUL-089) */
+.mobile-box .mobile-row { display: flex; gap: 0.3rem; align-items: stretch; }
+.mobile-box .mobile-row select.cc { width: 4.6rem; flex: 0 0 auto; padding-left: 0.25rem; padding-right: 0.1rem; }
+.mobile-box .mobile-row input { flex: 1 1 auto; min-width: 0; }
+.payer-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0.4rem 0.8rem; padding: 0.45rem 0.6rem; border: 1px dashed #b9d3db; border-radius: 6px; background: #f6fafb; }
+.payer-boxes label { display: flex; flex-direction: column; font-size: 0.85rem; }
+.payer-line .muted.small { margin-left: 0.1rem; }

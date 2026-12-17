@@ -5,6 +5,7 @@ import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, masterField, masterItem, masterModule, masterOption, observation, userGrant } from '../db/schema.js';
 import { HttpError, requireLogin } from '../http.js';
+import { countryCodes, payerFields } from '../core/contact.js';
 
 /** Active users who may edit diagnosis and prescription (the clinic's doctors). */
 export async function doctorList(db: DbOrTx) {
@@ -250,6 +251,7 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
         .orderBy(asc(masterOption.optionCode));
     // Doctors: active users who may edit diagnosis and prescription.
     const doctors = await doctorList(ctx.db);
+    const payers = await payerFields(ctx.db);
     return {
       referralTypes: await coreList(ctx.db, 'RFT'),
       payerTypes: await coreList(ctx.db, 'PAY'),
@@ -266,6 +268,10 @@ export function listRoutes(app: FastifyInstance, ctx: AppContext) {
       visitCancelReasons: await formList(ctx.db, 'VCX'),
       billCancelReasons: await formList(ctx.db, 'BCX'),
       familyRelations: await formList(ctx.db, 'FRL'),
+      // new patient (R2): country picker (RUL-087) and payer details (RUL-089) with their pick lists
+      countryCodes: await countryCodes(ctx.db),
+      payerFields: payers,
+      payerLists: Object.fromEntries(await Promise.all([...new Set(payers.map((f) => f.list).filter((l): l is string => !!l))].map(async (l) => [l, await formList(ctx.db, l)] as const))),
       doctors,
     };
   });

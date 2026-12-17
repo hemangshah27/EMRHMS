@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { SectionLayout } from '@avc/shared';
+import type { CountryCode, SectionLayout } from '@avc/shared';
 import { api } from './api';
 
 export type Opt = { code: string; label: string; field?: string; module?: string };
 
 export type FormOpt = { code: string; label: string; value: string };
+
+export type PayerField = { code: string; key: string; label: string; kind: 'text' | 'date' | 'number' | 'list'; list: string | null; payers: string[]; required: boolean };
 
 export type CoreLists = {
   referralTypes: Opt[];
@@ -24,6 +26,11 @@ export type CoreLists = {
   visitCancelReasons: FormOpt[];
   billCancelReasons: FormOpt[];
   familyRelations: FormOpt[];
+  /** CORE "Country codes" (RUL-087). */
+  countryCodes: CountryCode[];
+  /** CORE "Payer details" boxes (RUL-089) and their pick lists by list code (INS, TPA, GVS, PHR). */
+  payerFields: PayerField[];
+  payerLists: Record<string, FormOpt[]>;
   doctors: { id: string; name: string }[];
 };
 
