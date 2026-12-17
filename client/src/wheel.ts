@@ -8,6 +8,8 @@ let lastWheelAt = 0;
 export const changedByWheel = () => Date.now() - lastWheelAt < 600;
 
 const WHEEL_TARGET = 'select:not([disabled]):not([multiple]), input[type=date]:not([disabled]):not([readonly])';
+/** Pointing makes these ready too: grouped picks (Site, Since, Frequency, Severity) and small number boxes run their own wheel. */
+const HOVER_TARGET = `${WHEEL_TARGET}, button.grouped-value:not([disabled]), input.since-num:not([disabled]), input.numbox.wheel:not([disabled])`;
 const TYPING = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=date]), textarea, [contenteditable=true]';
 const TABBABLE = 'input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]):not([tabindex="-1"]), a[href]';
 
@@ -135,7 +137,7 @@ export function installFewerClicks() {
   const mouse = window.matchMedia?.('(hover: hover) and (pointer: fine)');
   document.addEventListener('mouseover', (e) => {
     if (mouse && !mouse.matches) return;
-    const el = (e.target as Element | null)?.closest?.(WHEEL_TARGET) as HTMLElement | null;
+    const el = (e.target as Element | null)?.closest?.(HOVER_TARGET) as HTMLElement | null;
     if (!el || document.activeElement === el) return;
     const active = document.activeElement as HTMLElement | null;
     if (active && active !== document.body && active.matches(TYPING) && (active as HTMLInputElement).value) return;
