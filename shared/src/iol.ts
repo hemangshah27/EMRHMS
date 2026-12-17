@@ -214,3 +214,49 @@ export function biometryAlerts(re: Partial<BiometryInput> | null, le: Partial<Bi
   if (kr != null && kl != null && Math.abs(kr - kl) > 1) out.push(`Mean K differs by ${Math.abs(kr - kl).toFixed(2)} D between the eyes (more than 1 D). Repeat K.`);
   return out;
 }
+
+/** Eye status for biometry (OPH AT-14). The lens states exclude each other; the rest can go together. */
+export const EYE_STATUS = {
+  phakic: 'AT-14-001',
+  aphakic: 'AT-14-002',
+  pseudophakic: 'AT-14-003',
+  siliconeOil: 'AT-14-004',
+  postMyopicLasik: 'AT-14-005',
+  postHyperopicLasik: 'AT-14-006',
+  postRk: 'AT-14-007',
+  keratoconus: 'AT-14-008',
+  postKeratoplasty: 'AT-14-009',
+} as const;
+export const LENS_STATES: readonly string[] = [EYE_STATUS.phakic, EYE_STATUS.aphakic, EYE_STATUS.pseudophakic];
+
+/** Tick one status: a lens state replaces the other lens states; any other status is added or taken off. */
+export function toggleEyeStatus(current: string[], code: string): string[] {
+  if (current.includes(code)) return current.filter((c) => c !== code);
+  const rest = LENS_STATES.includes(code) ? current.filter((c) => !LENS_STATES.includes(c)) : current;
+  return [...rest, code];
+}
+
+/**
+ * What the ticked statuses mean for the IOL power, all together (e.g. aphakic + post-LASIK + silicone oil).
+ * Built-in formulas use standard keratometry, so after corneal refractive surgery the powers shown are not to be
+ * trusted alone.
+ */
+export function statusAdvice(statuses: string[], machine: 'Contact A-scan' | 'Immersion A-scan' | 'Optical biometer' | null): string[] {
+  const s = new Set(statuses);
+  const out: string[] = [];
+  if (s.has(EYE_STATUS.postMyopicLasik) || s.has(EYE_STATUS.postHyperopicLasik) || s.has(EYE_STATUS.postRk))
+    out.push(
+      `${s.has(EYE_STATUS.postRk) ? 'After radial keratotomy' : `After ${s.has(EYE_STATUS.postMyopicLasik) ? 'myopic' : 'hyperopic'} LASIK / PRK`}: standard K gives a wrong IOL power. The powers below are for reference only; use a post-refractive formula (Barrett True-K, Haigis-L, ASCRS calculator) and aim ${s.has(EYE_STATUS.postMyopicLasik) || s.has(EYE_STATUS.postRk) ? 'slightly myopic' : 'for the target with care'}.`,
+    );
+  if (s.has(EYE_STATUS.siliconeOil))
+    out.push(
+      machine === 'Optical biometer'
+        ? 'Silicone oil: use the biometer\'s silicone-oil mode for axial length. Plan the power for oil removal or not (oil in the eye adds about +3 to +3.5 D to the lens needed if left in, with a convex-posterior IOL).'
+        : 'Silicone oil: ultrasound A-scan in oil reads too long; set the oil velocity (about 980 m/s) or correct the axial length (×0.71 for 1000 cSt in a phakic eye), or prefer an optical biometer.',
+    );
+  if (s.has(EYE_STATUS.keratoconus)) out.push('Keratoconus: K is unreliable and often steep; consider a lower K (e.g. 43 D) for advanced cones, Barrett True-K for keratoconus, and expect a hyperopic surprise.');
+  if (s.has(EYE_STATUS.postKeratoplasty)) out.push('After keratoplasty: K is irregular; consider the fellow eye\'s K or a planned secondary piggyback, and warn about a wider spread of results.');
+  if (s.has(EYE_STATUS.aphakic)) out.push(`Aphakic: set the ${machine === 'Optical biometer' ? 'biometer' : 'A-scan'} to aphakic mode; plan a sulcus, iris-claw or scleral-fixated lens as the capsule allows (adjust the A-constant for the position).`);
+  if (s.has(EYE_STATUS.pseudophakic)) out.push(`Pseudophakic: set the ${machine === 'Optical biometer' ? 'biometer' : 'A-scan'} to pseudophakic mode (lens material). For a lens exchange or piggyback lens use the refraction-based formula.`);
+  return out;
+}

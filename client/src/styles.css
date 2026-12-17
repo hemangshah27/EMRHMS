@@ -661,3 +661,5 @@ main { max-width: none; }
 .visit-head .head-lines > * { margin: 0 !important; padding: 0 !important; flex: 0 1 auto; min-width: 0; }
 .visit-head .head-lines .print-mark, .visit-head .head-lines .flag-chip { font-size: 0.8rem; }
 .visit-head .lock-bar, .visit-head .error { margin: 0.2rem 0; }
+.eye-status .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0; }
+.bio-alert { background: #fff7ed; border-left: 3px solid #f59e0b; padding: 0.2rem 0.5rem; margin-top: 0.25rem; }

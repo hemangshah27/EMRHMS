@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { BIO_CODES, IOL_FORMULAS, biometryAlerts, biometryProblems, calculateIol, fmtD, formulaAdvice, type BiometryInput, type EyeSectionDef } from '@avc/shared';
+import { BIO_CODES, IOL_FORMULAS, LENS_STATES, biometryAlerts, biometryProblems, calculateIol, fmtD, formulaAdvice, statusAdvice, toggleEyeStatus, type BiometryInput, type EyeSectionDef } from '@avc/shared';
 import { api } from '../api';
 import { labelOf } from '../lists';
 import type { Obs, SectionRow } from '../pages/Visit';
@@ -101,6 +101,7 @@ export function BiometryCard(props: Props) {
           const chosenPower = numOf(e?.values.find((v) => v.field === 'AT-15' && v.eye === eye && v.code === BIO_CODES.power));
           const sx04 = first(e, 'SX-04', eye)?.code ?? null;
           const lib = first(e, 'SX-06', eye)?.text ?? null;
+          const statuses = (e?.values ?? []).filter((v) => v.field === 'AT-14' && v.eye === eye && v.code).map((v) => v.code!);
           const kk = kOf(kSaved, eye);
           const choose = (formulaOpt: string, power: number, refraction: number) =>
             update((x) => {
@@ -113,10 +114,32 @@ export function BiometryCard(props: Props) {
             <div key={eye} className="eye-col bio">
               <EyeHead eye={eye} />
               <div className="form-grid bio-grid">
-                <label className="span2">
-                  Eye status
-                  <OneSelect disabled={!editable} opts={optsOf(lists, 'AT-14')} value={first(e, 'AT-14', eye)?.code} onChange={(c) => update((x) => put(x, 'AT-14', eye, c ? [{ field: 'AT-14', eye, code: c }] : []))} />
-                </label>
+                <div className="span2 eye-status">
+                  <span className="field-label">Eye status (tick all that apply)</span>
+                  <div className="chips">
+                    {optsOf(lists, 'AT-14').map((o) => {
+                      const ticked = statuses.includes(o.code);
+                      return (
+                        <label key={o.code} className={`chip ${ticked ? 'on' : ''}`} title={LENS_STATES.includes(o.code) ? 'Phakic, aphakic and pseudophakic: one of them' : 'Can go with others'}>
+                          <input
+                            type={LENS_STATES.includes(o.code) ? 'radio' : 'checkbox'}
+                            name={`lens-${eye}`}
+                            disabled={!editable}
+                            checked={ticked}
+                            onChange={() => {}}
+                            onClick={() => update((x) => put(x, 'AT-14', eye, toggleEyeStatus(statuses, o.code).map((c) => ({ field: 'AT-14', eye, code: c }))))}
+                          />
+                          {o.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {statusAdvice(statuses, machineKind(machine) as Parameters<typeof statusAdvice>[1]).map((a) => (
+                    <div key={a} className="bio-alert small">
+                      ⚠ {a}
+                    </div>
+                  ))}
+                </div>
                 <label>
                   Axial length mm
                   <NumBox disabled={!editable} value={inp.al ?? null} onChange={(n) => setNum(eye, BIO_CODES.al, n, 'mm')} placeholder="23.50" />
