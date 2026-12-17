@@ -14,6 +14,7 @@ import { MobileCheck, openFollowUpMessageRegister } from '../clinical/MobileChec
 import { OccupationLine, OccupationPicker } from '../clinical/Occupation';
 import { FlagsLine, ReasonPicker, reasonText } from '../clinical/Flags';
 import { AlertBanner, MobileHistory, NotesCard, RevisitButton } from '../clinical/FrontDesk';
+import { DuesLine } from '../clinical/Money';
 
 export type Patient = {
   id: string;
@@ -572,6 +573,7 @@ export function PatientDetailPage({ me }: { me: SessionUser }) {
               )}
             </div>
             <AlertBanner allergies={p.allergies} riskNote={p.riskNote} />
+            {canView(me, SECTION.billing) && <DuesLine patientId={p.id} />}
             <MobileHistory patientId={p.id} />
             <MobileCheck patientId={p.id} mobile={p.mobile} verifiedNumber={p.mobileVerifiedNumber} canEdit={canEdit(me, SECTION.registration)} onChanged={() => void d.refetch()} />
             <div className="muted">

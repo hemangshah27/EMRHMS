@@ -14,6 +14,7 @@ import { CancelBox } from '../clinical/CancelBox';
 import { PatientFinder } from '../clinical/PatientFinder';
 import { AddSelect } from '../clinical/AddSelect';
 import { AlertBanner, NotesLine } from '../clinical/FrontDesk';
+import { CloseDay, DuesLine, useApprovePin, usePackages } from '../clinical/Money';
 
 type Service = { code: string; label: string; module: string; rate: number | null; active: boolean };
 export type BillDetail = {
@@ -53,6 +54,7 @@ export function BillsPage({ me }: { me: SessionUser }) {
   if (lists.data) seedLabels([...lists.data.billStatuses]);
   const live = bills.data?.bills.filter((b) => b.bill.status !== BILL_STATUS.cancelled) ?? [];
   return (
+    <div className="split wide-left">
     <div className="card">
       <div className="row between">
         <h2>{t('billing')}</h2>
@@ -93,6 +95,8 @@ export function BillsPage({ me }: { me: SessionUser }) {
         </tbody>
       </table>
     </div>
+    <CloseDay editable={canEdit(me, SECTION.billing)} />
+    </div>
   );
 }
 
@@ -110,6 +114,10 @@ export function NewBillPage() {
   const [discType, setDiscType] = useState<string>(DISCOUNT.none);
   const [discValue, setDiscValue] = useState('');
   const [discReason, setDiscReason] = useState('');
+  const [pin, setPin] = useState('');
+  const [packageId, setPackageId] = useState<string | null>(null);
+  const packages = usePackages();
+  const approve = useApprovePin();
   const [payNow, setPayNow] = useState(true);
   const rules = useRules();
   // RUL-010: "Receive payment now" ticked at start or not
@@ -144,6 +152,8 @@ export function NewBillPage() {
   const discount = discType === DISCOUNT.percent ? Math.round((subtotal * dv) / 100) : discType === DISCOUNT.fixed ? Math.round(dv * 100) : 0;
   const total = Math.max(0, subtotal - discount);
   const discountNeedsReason = discount > 0 && !discReason.trim() && rules.on('RUL-009', true);
+  // RUL-083 / RUL-084: above the limit the discount needs an approver's PIN
+  const needsPin = !!approve.data?.on && subtotal > 0 && (discount * 100) / subtotal > (approve.data?.limit ?? 10);
   const payAmount = amount ?? (total / 100).toFixed(2);
 
   useSelectPatient(p.data ? { patientId, name: p.data.patient.name, visitId } : null);
@@ -170,7 +180,8 @@ export function NewBillPage() {
           patientId,
           visitId,
           items: lines.map((l) => ({ code: l.code, qty: l.qty, rate: Number(l.rate || 0) })),
-          discount: discType !== DISCOUNT.none && dv > 0 ? { type: discType, value: dv, reason: discReason || null } : null,
+          discount: discType !== DISCOUNT.none && dv > 0 ? { type: discType, value: dv, reason: discReason || null, approvalPin: needsPin && pin ? pin : null } : null,
+          packageId,
           payment,
         },
       });
@@ -197,6 +208,7 @@ export function NewBillPage() {
       </h2>
       {p.data && <AlertBanner allergies={p.data.patient.allergies} riskNote={p.data.patient.riskNote} compact />}
       {patientId && <NotesLine patientId={patientId} canEdit />}
+      {patientId && <DuesLine patientId={patientId} label="Earlier unpaid bills" />}
       {pending.length > 0 && (
         <p className="banner small">
           Added from the visit: {pending.map((c) => `${c.label}${c.qty > 1 ? ` × ${c.qty}` : ''} (marked by ${c.by})`).join(', ')}.
@@ -208,6 +220,19 @@ export function NewBillPage() {
           options={(services.data?.services ?? []).filter((s) => s.active).map((s) => ({ value: s.code, label: `${s.label} ${s.rate != null ? `(₹ ${s.rate})` : ''}` }))}
           onAdd={add}
         />
+        {packages.data?.on && packages.data.packages.length > 0 && (
+          <AddSelect
+            placeholder="+ Add a package…"
+            options={packages.data.packages.map((pk) => ({ value: pk.id, label: `${pk.name} (${rs(pk.totalPaise)})` }))}
+            onAdd={(id) => {
+              const pk = packages.data!.packages.find((x) => x.id === id);
+              if (!pk) return;
+              setPackageId(pk.id);
+              setLines([...lines, ...pk.items.map((i) => ({ code: i.code, label: i.label, qty: i.qty, rate: String(i.rate) }))]);
+            }}
+          />
+        )}
+        {packageId && <span className="muted small">Package: {packages.data?.packages.find((x) => x.id === packageId)?.name}</span>}
       </div>
       <table className="data">
         <thead>
@@ -260,6 +285,12 @@ export function NewBillPage() {
               Reason
               <input value={discReason} onChange={(e) => setDiscReason(e.target.value)} />
             </label>
+            {needsPin && (
+              <label title={`A discount above ${approve.data?.limit}% needs the PIN of an approver (RUL-083)`}>
+                Approver's PIN
+                <input className="num" type="password" inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+              </label>
+            )}
           </>
         )}
       </div>
@@ -286,7 +317,8 @@ export function NewBillPage() {
       </div>
       {err && <p className="error">{err}</p>}
       {discountNeedsReason && <p className="error small">Give a reason for the discount (rule RUL-009).</p>}
-      <button className="primary" disabled={!lines.length || discountNeedsReason} onClick={() => save()}>
+      {needsPin && pin.length < 4 && <p className="error small">Discount above {approve.data?.limit}%: an approver types their PIN (rule RUL-083).</p>}
+      <button className="primary" disabled={!lines.length || discountNeedsReason || (needsPin && pin.length < 4)} onClick={() => save()}>
         {t('save')} {t('bill').toLowerCase()}
       </button>
     </div>
@@ -365,6 +397,7 @@ export function BillDetailPage({ me }: { me: SessionUser }) {
         {patient.name} <span className="code">{patient.patientNo}</span> · {b.billDate} · by {d.data.createdByName}
       </p>
       <NotesLine patientId={patient.id} canEdit />
+      <DuesLine patientId={patient.id} exceptBillId={b.id} label="Other unpaid bills" />
       {b.cancelReason && <p className="error">Cancelled: {b.cancelReason}</p>}
       <table className="data">
         <tbody>

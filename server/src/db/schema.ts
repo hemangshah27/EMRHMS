@@ -55,6 +55,8 @@ export const appUser = pgTable('app_user', {
   layouts: jsonb('layouts').$type<Record<string, unknown>>(),
   /** Starred screens and actions shown in the top bar (RUL-072): ['/queue', 'action:new-patient', ...]. */
   favourites: jsonb('favourites').$type<string[]>(),
+  /** PIN to approve a discount above the limit (RUL-083), hashed like a password; only users with Settings edit access. */
+  approvePinHash: text('approve_pin_hash'),
   active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -561,6 +563,10 @@ export const bill = pgTable(
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     cancelledBy: uuid('cancelled_by'),
     cancelReason: text('cancel_reason'),
+    /** Package or scheme the bill was made from (RUL-082). */
+    packageId: uuid('package_id'),
+    /** Who approved a discount above the limit with their PIN (RUL-083). */
+    discountApprovedBy: uuid('discount_approved_by'),
   },
   (t) => [index('bill_patient_idx').on(t.patientId), index('bill_date_idx').on(t.branchId, t.billDate)],
 );
@@ -798,3 +804,58 @@ export const problemReport = pgTable('problem_report', {
   closedBy: uuid('closed_by'),
   reply: text('reply'),
 });
+
+/**
+ * Price list with start dates (RUL-081): every rate change with the date it starts. A change whose date has
+ * come is copied into charge_rate (applied_at set); a later change for the same service drops an unapplied one.
+ */
+export const chargeRateChange = pgTable(
+  'charge_rate_change',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    code: text('code').notNull(),
+    ratePaise: integer('rate_paise'),
+    active: boolean('active').notNull().default(true),
+    fromDate: text('from_date').notNull(),
+    setBy: uuid('set_by'),
+    setByName: text('set_by_name'),
+    setAt: timestamp('set_at', { withTimezone: true }).notNull().defaultNow(),
+    appliedAt: timestamp('applied_at', { withTimezone: true }),
+    droppedAt: timestamp('dropped_at', { withTimezone: true }),
+  },
+  (t) => [index('charge_rate_change_code_idx').on(t.code, t.fromDate)],
+);
+
+/** Packages and schemes (RUL-082): a named set of services at set rates, added to a bill in one pick. */
+export const billPackage = pgTable('bill_package', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  name: text('name').notNull(),
+  /** [{ code: BL-01 service, qty, ratePaise }] */
+  items: jsonb('items').$type<{ code: string; qty: number; ratePaise: number }[]>().notNull(),
+  active: boolean('active').notNull().default(true),
+  createdBy: uuid('created_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Day close-out (RUL-085): what the receipts say per payment method, what was counted, the difference. */
+export const dayClose = pgTable(
+  'day_close',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    branchId: uuid('branch_id').notNull(),
+    closeDate: text('close_date').notNull(),
+    /** { [BL-02 method]: paise } from the receipts */
+    expected: jsonb('expected').$type<Record<string, number>>().notNull(),
+    /** { [BL-02 method]: paise } counted or checked by staff */
+    counted: jsonb('counted').$type<Record<string, number>>().notNull(),
+    differencePaise: integer('difference_paise').notNull(),
+    note: text('note'),
+    byId: uuid('by_id').notNull(),
+    byName: text('by_name').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('day_close_date_idx').on(t.branchId, t.closeDate)],
+);

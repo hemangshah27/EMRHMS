@@ -143,9 +143,11 @@ export const CreateBillRequest = z.object({
     )
     .min(1, 'Add at least one service'),
   discount: z
-    .object({ type: code, value: z.number().min(0), reason: optText(200) })
+    .object({ type: code, value: z.number().min(0), reason: optText(200), approvalPin: z.string().regex(/^\d{4,8}$/).optional().nullable() })
     .optional()
     .nullable(),
+  /** Package or scheme the lines came from (RUL-082). */
+  packageId: z.string().uuid().optional().nullable(),
   payment: z
     .object({ method: code, amount: rupees, reference: optText(100) })
     .optional()
@@ -172,6 +174,12 @@ export type LetterheadSettings = z.infer<typeof LetterheadSettings>;
 
 export const RatesRequest = z.object({
   rates: z.array(z.object({ code, rate: rupees.nullable(), active: z.boolean() })).max(2000),
+  /** Date the new rates start (RUL-081); blank = today. Bills before it keep the old rates. */
+  fromDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
 });
 
 /** Turn an age in years into an estimated date of birth (1 July of that year), like paper registers do. */

@@ -4,6 +4,7 @@ import { api, errorText } from '../api';
 import { F_KEYS, SHORT } from '../keys';
 import { useKeys } from '../KeyLayer';
 import { nameOfCode } from '../screens';
+import { ApprovePinCard } from '../clinical/Money';
 
 /**
  * Z7 My function keys: each user picks what F1 to F12 do for them. Blank = the key keeps its usual
@@ -30,6 +31,7 @@ export function KeysPage() {
   };
   const used = (action: string, except: string) => F_KEYS.find((f) => f !== except && draft[f] === action);
   return (
+    <div>
     <div className="split wide-left">
       <form
         className="card"
@@ -107,6 +109,8 @@ export function KeysPage() {
           </tbody>
         </table>
       </div>
+    </div>
+      <ApprovePinCard />
     </div>
   );
 }

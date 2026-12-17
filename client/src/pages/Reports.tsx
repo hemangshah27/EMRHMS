@@ -7,6 +7,7 @@ import { canEdit } from '../App';
 import { t } from '../i18n';
 import { fmtMin } from '../clinical/Timeline';
 import { Board } from '../clinical/Board';
+import { CloseReport, RevenueReport } from '../clinical/Money';
 
 type Day = {
   date: string;
@@ -28,8 +29,10 @@ export function ReportsPage({ me }: { me: SessionUser }) {
         { id: 'recall', title: 'Recall list', node: <RecallList me={me} /> },
         { id: 'occupation', title: 'Patients by occupation', node: <OccupationReport /> },
         { id: 'referrals', title: 'Referral sources', node: <ReferralReport /> },
+        { id: 'revenue', title: 'Revenue', node: <RevenueReport /> },
+        { id: 'close', title: 'Day close-out', node: <CloseReport /> },
       ]}
-      defaultLayout={{ cols: [{ w: 1, boxes: ['day', 'timeline', 'recall', 'occupation', 'referrals'] }] }}
+      defaultLayout={{ cols: [{ w: 1, boxes: ['day', 'timeline', 'recall', 'occupation', 'referrals', 'revenue', 'close'] }] }}
     />
   );
 }

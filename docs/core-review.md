@@ -98,7 +98,7 @@ PR 7 holds everything above. The rest goes in later PRs, in this order. Every it
 | A. Case paper toolbar | One shared section toolbar: copy from a past visit, copy from another patient, apply template, save as template (disease templates, full or partial), edit, print; keyboard shortcuts; 10-second Undo; autosave drafts; visit lock after 24 h with a logged reason | Built |
 | A2. Full width | Full-width screens, boxes each user can arrange and lock (RUL-021), two-line case paper header, eye status ticks | Built |
 | B. Front desk | Quick re-visit, doctor's day planner, Hindi / Gujarati names, staff notes on a patient, "who referred you" source, Ctrl+K command bar, per-user favourites, one-box search across names, mobiles, bills and diagnoses (with Ctrl+K), mobile number change history, allergy / high-risk red banner on every screen and print, Report a problem button (screenshot + screen code + patient). Large text / high contrast moved to the display plan (Z8). QR token moved to the token plan | Built (PR 10) |
-| C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit, price list with effective dates (old bills keep old rates) | To do |
+| C. Money | Package and scheme billing, discount approval by PIN, revenue per patient and service, daily cash / UPI / card close-out, pending dues flag at the next visit, price list with effective dates (old bills keep old rates) | Built (PR 12) |
 | D. Follow-up and reports | Missed follow-up list with WhatsApp reminder, no-shows by patient and weekday, birthday and age-based recalls, daily tasks list assigned to staff, staff activity report, owner day summary + WhatsApp closing text, 1 to 5 feedback at billing by staff and area, doctor leave / holiday calendar that blocks and moves bookings, patient visit summary in their language (print / WhatsApp) | To do |
 | E. Desk and safety | Print queue per desk (printer, A4 / A5) and reprint from history, shift handover note at sign-in, offline safety warnings, documents from the phone camera, practice mode with dummy patients, on-screen signature for consent and registration, full record PDF export for the patient, opening / closing daily checklist | To do |
 | Token plan | QR, printed and simple tokens, displays, camera attendance: planned first in its own thread, sized to the setup | Planning |
@@ -148,3 +148,18 @@ Every item has its tick in Settings > Rules (Z2). Rule codes RUL-036..039 and RU
 | "Who referred" source and name at registration; report RPT-37 "Referral sources" by month, with CSV | R2, G2 Reports | RUL-074 |
 
 Database: migration 0015_front_desk (patient.risk_note, app_user.favourites, tables patient_note, patient_mobile_change, problem_report).
+
+## Money (PR C, 17 Dec)
+
+Every item has its tick in Settings > Rules (Z2): RUL-081..086. Reports RPT-38 and RPT-39.
+
+| Item | Where | Rule |
+|---|---|---|
+| Price list with start dates: "New rates start on" a date; a later date waits (shown as "Next rate"), bills already made keep their own rates; each change is kept with who set it | Z2 Settings, price list | RUL-081 |
+| Packages and schemes: a named set of services at set rates; "+ Add a package…" on a new bill brings all its lines; the bill remembers the package | Z2 (make), B1 (use) | RUL-082 |
+| Discount approval: above the limit (% of the bill) the bill needs the PIN of a user with Settings edit access; that user sets the PIN on Z7 My function keys; the approver is kept on the bill | B1, Z7 | RUL-083 (off at start), RUL-084 (limit, 10%) |
+| Day close-out: receipts per payment method beside what was counted (cash) or checked (UPI, card); a difference needs a note; closing again keeps the earlier close | B1 Billing, "Close the day"; G2 "Day close-out" (RPT-39) | RUL-085 |
+| Pending dues: unpaid bills with links on the patient page, case paper header, the next bill and the bill page; ₹ mark on queue rows | R7, O1, B1, R1 | RUL-086 |
+| Revenue by service and by patient for a period, with discount, paid and due, CSV | G2 Reports (RPT-38) | |
+
+Database: migration 0016_money (charge_rate_change, bill_package, day_close; bill.package_id, bill.discount_approved_by; app_user.approve_pin_hash).
