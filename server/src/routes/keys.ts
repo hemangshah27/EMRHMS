@@ -113,6 +113,27 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
     return { layouts: u?.layouts ?? {}, allowed: rules.on('RUL-021', true) };
   });
 
+  /**
+   * My display and colours (Z8): theme, ribbons, section colours, bright fonts, day and night. Kept with the
+   * user (under "Z8" in their layouts) so the choice follows them to every PC. The desk tint stays per computer.
+   */
+  app.get('/api/me/display', { preHandler: requireLogin }, async (req) => {
+    const [u] = await ctx.db.select({ layouts: appUser.layouts }).from(appUser).where(eq(appUser.id, req.user!.id));
+    return { display: ((u?.layouts as Record<string, unknown> | null) ?? {})['Z8'] ?? null };
+  });
+
+  app.put('/api/me/display', { preHandler: requireLogin }, async (req) => {
+    const body = (req.body ?? {}) as { display?: unknown };
+    const value = body.display;
+    if (value !== null && (typeof value !== 'object' || Array.isArray(value) || JSON.stringify(value).length > 2000)) throw new HttpError(400, 'Display choice not readable');
+    const [u] = await ctx.db.select({ layouts: appUser.layouts }).from(appUser).where(eq(appUser.id, req.user!.id));
+    const all = { ...((u?.layouts as Record<string, unknown>) ?? {}) };
+    if (value) all['Z8'] = value;
+    else delete all['Z8'];
+    await ctx.db.update(appUser).set({ layouts: all, updatedAt: new Date() }).where(eq(appUser.id, req.user!.id));
+    return { display: value ?? null };
+  });
+
   /** Save (or with layout null, reset to the default) the boxes of one screen for this user. */
   app.put<{ Params: { screen: string } }>('/api/me/layouts/:screen', { preHandler: requireLogin }, async (req) => {
     if (!/^[A-Z]\d{1,2}$/.test(req.params.screen)) throw new HttpError(400, 'Unknown screen');

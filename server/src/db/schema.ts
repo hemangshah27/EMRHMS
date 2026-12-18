@@ -421,6 +421,14 @@ export const visit = pgTable(
     calledAt: timestamp('called_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     cancelReason: text('cancel_reason'),
+    /** Queue priority mark (RUL-159): emergency, post-op, senior, child or other, with the reason. */
+    priority: text('priority'),
+    priorityNote: text('priority_note'),
+    priorityBy: uuid('priority_by'),
+    priorityAt: timestamp('priority_at', { withTimezone: true }),
+    /** Called but not present (RUL-160): moved down the list, number kept. */
+    notPresentAt: timestamp('not_present_at', { withTimezone: true }),
+    notPresentCount: integer('not_present_count').notNull().default(0),
   },
   (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
 );

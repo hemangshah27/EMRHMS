@@ -40,6 +40,7 @@ export type History = {
   visits: { id: string; date: string; mode: string; reason: string | null; status: string; doctor: string | null; complaints: string[]; diagnoses: string[]; procedures: string[]; medicines: { text: string; eye: string | null }[]; billPaise: number | null }[];
   points: VisitPoints[];
   labels: Record<string, string>;
+  status?: { diabetic: string | null; lastSurgery: { date: string; what: string } | null };
 };
 
 export function useHistory(patientId: string | undefined, visitId?: string) {

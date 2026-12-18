@@ -36,6 +36,7 @@ function useCommands(links: Link[]) {
       .filter((l) => l.show)
       .map((l) => ({ id: l.to, label: l.label, code: codeOf(l.to), go: () => nav(l.to) }));
     screens.push({ id: '/keys', label: 'My function keys', code: 'Z7', go: () => nav('/keys') });
+    screens.push({ id: '/display', label: 'My display and colours', code: 'Z8', go: () => nav('/display') });
     const actions = (keys.data?.actions ?? [])
       .filter((a) => a.action && a.action !== 'home' && a.action !== 'queue')
       .map((a) => ({ id: `action:${a.action}`, label: a.label, code: a.defaultKey, go: () => runAction(a.action) }));

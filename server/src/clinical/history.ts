@@ -46,7 +46,11 @@ export interface PatientHistory {
   }[];
   points: VisitPoints[];
   labels: Record<string, string>;
+  /** Status tags for the patient ribbon (RUL-142): diabetic (from history words or a diagnosis) and the last surgery done (SX-02). */
+  status: { diabetic: string | null; lastSurgery: { date: string; what: string } | null };
 }
+
+const DIABETIC = /diabet|\bt[12]\s?dm\b|\bdm\b|\biddm\b|\bniddm\b|madhumeh|मधुमेह|ડાયાબિટ/i;
 
 const SERO = /\bhiv\b|hbsag|\bhcv\b|hepatitis [bc]|sero.?positive|\brvd\b/i;
 const ALERT = /anticoag|warfarin|acitrom|clopidogrel|aspirin|apixaban|rivaroxaban|dabigatran|blood thinner|tamsulosin|alfuzosin|one.?eyed|only (seeing )?eye|pacemaker/i;
@@ -167,7 +171,15 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
     lastVisit = { id: before.v.id, date: before.v.visitDate, doctor: before.doctor, diagnoses: row.diagnoses, plan: [...row.medicines.map((m) => `${m.eye ? `${m.eye} ` : ''}${m.text}`), ...row.procedures] };
   }
 
+  // status tags: diabetic, last surgery done
+  const diabetic = histWords.find((w) => DIABETIC.test(w)) ?? active.find((d) => DIABETIC.test(d.label))?.label ?? null;
+  let lastSurgery: PatientHistory['status']['lastSurgery'] = null;
+  for (const { v } of visits) {
+    const done = obs.filter((o) => o.visitId === v.id && o.fieldCode === 'SX-02').map((o) => `${o.eye ? `${o.eye} ` : ''}${o.valueCode ? lab(o.valueCode) : (o.valueText ?? '')}`.trim());
+    if (done.length) lastSurgery = { date: v.visitDate, what: done.join(', ') };
+  }
+
   const usedLabels: Record<string, string> = {};
   for (const [k, v] of labels) usedLabels[k] = v;
-  return { asOf, diagnoses: active, flags, pending, alerts, lastVisit, visits: visitRows.reverse(), points, labels: usedLabels };
+  return { asOf, diagnoses: active, flags, pending, alerts, lastVisit, visits: visitRows.reverse(), points, labels: usedLabels, status: { diabetic, lastSurgery } };
 }
