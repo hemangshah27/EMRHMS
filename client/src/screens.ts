@@ -25,6 +25,7 @@ const SCREENS: [RegExp, Screen][] = [
   [/^\/activity/, { code: 'Z5', name: 'Activity log' }],
   [/^\/backups/, { code: 'Z6', name: 'Backups' }],
   [/^\/keys/, { code: 'Z7', name: 'My function keys' }],
+  [/^\/display/, { code: 'Z8', name: 'My display and colours' }],
 ];
 
 export function screenOf(path: string): Screen | null {

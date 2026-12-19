@@ -155,6 +155,13 @@
       "when": 1797620060000,
       "tag": "0021_organisation_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797620070000,
+      "tag": "0022_queue_priority",
+      "breakpoints": true
     }
   ]
 }

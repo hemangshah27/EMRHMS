@@ -453,6 +453,14 @@ export const visit = pgTable(
     /** CORE "Follow-up schedules" FUS code, and its later steps */
     followUpSchedule: text('follow_up_schedule'),
     followUpPlan: jsonb('follow_up_plan').$type<{ code: string; label: string; date: string; precision: 'day' | 'week' | 'month'; optional: boolean }[]>(),
+    /** Queue priority mark (RUL-159): emergency, post-op, senior, child or other, with the reason. */
+    priority: text('priority'),
+    priorityNote: text('priority_note'),
+    priorityBy: uuid('priority_by'),
+    priorityAt: timestamp('priority_at', { withTimezone: true }),
+    /** Called but not present (RUL-160): moved down the list, number kept. */
+    notPresentAt: timestamp('not_present_at', { withTimezone: true }),
+    notPresentCount: integer('not_present_count').notNull().default(0),
   },
   (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
 );
@@ -998,6 +1006,8 @@ export const visitSend = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('visit_send_visit_idx').on(t.visitId)],
+);
+
 /* ------------------------------------------------------------------ organisation setup (Z1, Dec 2026) */
 
 /**

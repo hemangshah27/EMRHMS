@@ -1,0 +1,325 @@
+/* ------------------------------------------------------------------------------------------------
+ * Colour ribbons and themes (Z8 My display, 18 Dec 2026). Loaded after styles.css and dark.css.
+ * The shell carries --hue / --sat (page colour after the theme), --fx (bright font colour) and
+ * --stick-top (height of the fixed ribbons). Hand-written for light and dark: not part of dark.css.
+ * ------------------------------------------------------------------------------------------------ */
+
+.shell {
+  --rib: hsl(var(--hue, 197) var(--sat, 70%) 30%);
+  --rib2: hsl(var(--hue, 197) var(--sat, 70%) 39%);
+  --rib-ink: #fff;
+  --pt-bg: hsl(var(--hue, 197) calc(var(--sat, 70%) * 0.55) 96.5%);
+  --pt-line: hsl(var(--hue, 197) calc(var(--sat, 70%) * 0.8) 72%);
+  --tint-s: 0.5;
+  --tint-l: 97.6%;
+  --tint-edge: 60%;
+  --accent: hsl(var(--hue, 197) var(--sat, 70%) 31%);
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+}
+.shell.group-admin { --accent: hsl(var(--hue) 45% 34%); }
+
+/* ---- fixed block: top ribbon + sub-page ribbon + patient ribbon */
+.ribbons { position: sticky; top: 0; z-index: 30; }
+.ribbons .top { position: static; }
+
+/* top ribbon in the page colour */
+.ribbons-on .top { background: var(--rib); color: var(--rib-ink); border-bottom: none; padding: 0.2rem 1.2rem; gap: 0.8rem; font-size: 0.92rem; }
+.ribbons-on .top .brand { color: var(--rib-ink); letter-spacing: 0.03em; }
+.ribbons-on .top nav { gap: 0.1rem; row-gap: 0; }
+.ribbons-on .top nav a { color: var(--rib-ink); font-weight: 600; font-size: 0.9rem; padding: 0.12rem 0.45rem; border-radius: 4px; border-bottom: 2px solid transparent; }
+.ribbons-on .top nav a::before { content: ''; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.3rem; border-radius: 50%; background: hsl(var(--dot-hue, 197) 85% 68%); vertical-align: 0.05rem; }
+.ribbons-on .top nav a:hover { background: rgba(255, 255, 255, 0.12); }
+.ribbons-on .top nav a.active { background: rgba(255, 255, 255, 0.2); border-bottom-color: var(--rib-ink); }
+.ribbons-on .top .nav-code { color: inherit; opacity: 0.7; }
+.ribbons-on .top .screen-tag { background: rgba(255, 255, 255, 0.2); color: var(--rib-ink); }
+.ribbons-on .top .who { color: var(--rib-ink); }
+.ribbons-on .top .who .link, .ribbons-on .top button.link { color: var(--rib-ink); text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.45); text-underline-offset: 3px; }
+.ribbons-on .top button:not(.link), .ribbons-on .top .fav-chip { background: rgba(255, 255, 255, 0.14); color: var(--rib-ink); border-color: rgba(255, 255, 255, 0.35); }
+.ribbons-on .top button:not(.link):hover { border-color: var(--rib-ink); }
+.ribbons-off .top nav a::before { content: ''; display: inline-block; width: 0.45rem; height: 0.45rem; margin-right: 0.3rem; border-radius: 50%; background: hsl(var(--dot-hue, 197) 70% 45%); }
+
+/* sub-page ribbon */
+.sub-ribbon { display: flex; align-items: center; gap: 0.15rem; padding: 0.12rem 1.2rem; font-size: 0.86rem; white-space: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.sub-ribbon a, .sub-ribbon .sub-jump { padding: 0.12rem 0.6rem; border-radius: 3px; text-decoration: none; font-weight: 500; border: none; background: none; font-size: inherit; cursor: pointer; }
+.sub-ribbon .sub-group { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; margin-right: 0.6rem; opacity: 0.85; }
+.sub-ribbon .sub-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.72rem; opacity: 0.7; }
+.sub-ribbon .sub-sep { width: 1px; align-self: stretch; margin: 0.15rem 0.5rem; background: currentColor; opacity: 0.35; }
+.sub-ribbon .sub-on-page { font-size: 0.75rem; opacity: 0.8; margin-right: 0.1rem; }
+.sub-ribbon .sub-jump { opacity: 0.92; text-decoration: underline; text-decoration-color: rgba(127, 127, 127, 0.5); text-underline-offset: 3px; }
+.sub-ribbon .sub-here { margin-left: auto; padding-left: 1rem; font-size: 0.78rem; opacity: 0.85; }
+.ribbons-on .sub-ribbon { background: var(--rib2); color: var(--rib-ink); }
+.ribbons-on .sub-ribbon a, .ribbons-on .sub-ribbon .sub-jump { color: var(--rib-ink); }
+.ribbons-on .sub-ribbon a:hover, .ribbons-on .sub-ribbon .sub-jump:hover { background: rgba(255, 255, 255, 0.14); }
+.ribbons-on .sub-ribbon a.active { background: #fff; color: var(--rib); font-weight: 700; }
+.ribbons-off .sub-ribbon { background: hsl(var(--hue) calc(var(--sat) * 0.35) 95%); border-bottom: 1px solid var(--line); color: var(--ink); }
+.ribbons-off .sub-ribbon a, .ribbons-off .sub-ribbon .sub-jump { color: var(--ink); }
+.ribbons-off .sub-ribbon a.active { background: var(--accent); color: #fff; font-weight: 700; }
+
+/* patient ribbon: fixed, detailing who the patient is */
+.pt-ribbon { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 1.8rem; padding: 0.35rem 1.2rem; background: var(--pt-bg); border-bottom: 2px solid var(--pt-line); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06); }
+.pt-ribbon.loading { padding: 0.6rem 1.2rem; }
+.pt-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.6rem; min-width: 14rem; }
+.pt-name { font-size: 1.3rem; font-weight: 600; color: var(--ink); text-decoration: none; }
+.pt-name:hover { text-decoration: underline; }
+.pt-local { color: var(--muted); }
+.pt-id { flex-basis: 100%; font-size: 0.86rem; color: var(--muted); }
+.pt-id b { color: var(--ink); font-weight: 600; }
+.pt-facts { display: flex; flex-wrap: wrap; gap: 0.2rem 1.4rem; font-size: 0.92rem; }
+.pt-facts i { font-style: normal; color: var(--muted); font-size: 0.78rem; margin-right: 0.15rem; }
+.pt-due { color: var(--bad); font-weight: 600; }
+.pt-alert { margin-left: auto; padding: 0.2rem 0.7rem; border-radius: 6px; background: #fdecea; border: 1px solid #f0b8b3; color: var(--bad); font-weight: 600; font-size: 0.9rem; }
+/* the case paper keeps its own visit line; the name moves up into the patient ribbon */
+.has-pt .visit-head .vh-id h2 { display: none; }
+
+/* sticky boxes in a screen sit under the fixed ribbons */
+.shell .card.sticky { top: var(--stick-top, 0px); }
+.shell .rail, .shell .assist { top: calc(var(--stick-top, 0px) + 7.5rem); }
+.shell .assist { max-height: calc(100vh - 8.5rem - var(--stick-top, 0px)); }
+.shell .reg-layout .reg-form { top: calc(var(--stick-top, 0px) + 0.5rem); }
+.shell .card.section, .shell .eye-card { scroll-margin-top: calc(var(--stick-top, 0px) + 8rem); }
+.shell main h2, .shell main h3 { scroll-margin-top: calc(var(--stick-top, 0px) + 0.6rem); }
+.shell .accent-text, .shell .rule-group h3 { color: var(--accent); }
+
+/* ---- soft, distinct section colours: shades of the page colour, box after box */
+.shell.tints-on main .card {
+  --tint: hsl(calc(var(--hue) + var(--shift, 0)) calc(var(--sat) * var(--tint-s)) var(--tint-l));
+  background: var(--tint);
+  border-color: hsl(calc(var(--hue) + var(--shift, 0)) calc(var(--sat) * 0.35) 86%);
+  border-top: 3px solid hsl(calc(var(--hue) + var(--shift, 0)) calc(var(--sat) * 0.75) var(--tint-edge));
+}
+.shell.tints-on main .card:nth-child(5n + 2) { --shift: -18; }
+.shell.tints-on main .card:nth-child(5n + 3) { --shift: 18; }
+.shell.tints-on main .card:nth-child(5n + 4) { --shift: 36; }
+.shell.tints-on main .card:nth-child(5n + 5) { --shift: -36; }
+.shell.tints-on main .card .card { --tint-l: 99%; }
+
+/* ---- dark themes */
+.shell.theme-dark {
+  color-scheme: dark;
+  --ink: #e5eaf1;
+  --muted: #a9b4c2;
+  --line: #3a4452;
+  --bg: #10151c;
+  --card: #19202a;
+  --ok: #6fd08c;
+  --bad: #ff8a80;
+  --accent: hsl(var(--hue) var(--sat) 64%);
+  --rib: hsl(var(--hue) var(--sat) 24%);
+  --rib2: hsl(var(--hue) calc(var(--sat) * 0.8) 16%);
+  --pt-bg: hsl(var(--hue) calc(var(--sat) * 0.4) 12%);
+  --pt-line: hsl(var(--hue) var(--sat) 38%);
+  --tint-s: 0.32;
+  --tint-l: 14%;
+  --tint-edge: 46%;
+}
+.shell.theme-black {
+  --ink: #ffffff;
+  --muted: #cfd5dd;
+  --line: #4a4a4a;
+  --bg: #000;
+  --card: #0b0b0b;
+  --rib: hsl(var(--hue) var(--sat) 22%);
+  --rib2: #000;
+  --pt-bg: #0a0a0a;
+  --tint-s: 0.4;
+  --tint-l: 7%;
+  --tint-edge: 50%;
+}
+.shell.theme-black .sub-ribbon { border-bottom: 1px solid var(--pt-line); }
+.shell.theme-dark.tints-on main .card { border-color: hsl(calc(var(--hue) + var(--shift, 0)) calc(var(--sat) * 0.3) 24%); }
+.shell.theme-dark .sub-ribbon a.active { background: rgba(255, 255, 255, 0.16); color: var(--rib-ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.shell.theme-dark .pt-alert { background: #3a1513; border-color: #7a2c26; }
+.shell.theme-dark.ribbons-off .top { background: var(--card); }
+.shell.theme-dark.ribbons-off .sub-ribbon { background: hsl(var(--hue) calc(var(--sat) * 0.3) 13%); }
+.shell.theme-dark.ribbons-off .sub-ribbon a.active { color: var(--ink); }
+.shell.theme-dark .ribbons-on .top nav a::before { background: hsl(var(--dot-hue, 197) 85% 62%); }
+
+/* bright font colour on a dark screen: where it goes */
+.shell.theme-dark.fx-all { --ink: var(--fx); --muted: color-mix(in srgb, var(--fx) 72%, #8894a4); --rib-ink: var(--fx); }
+.shell.theme-dark.fx-all main :is(h1, h2, h3, h4, th, label, .field-label) { color: var(--fx); }
+.shell.theme-dark.fx-ribbon { --rib-ink: var(--fx); }
+.shell.theme-dark.fx-ribbon .pt-ribbon { --ink: var(--fx); --muted: color-mix(in srgb, var(--fx) 72%, #8894a4); }
+.shell.theme-dark.fx-partial main :is(h1, h2, h3, h4, th, .field-label, .quick-label, .grouped-label, .tile-label, legend) { color: var(--fx); }
+.shell.theme-dark.fx-partial main label:not(.chip) { color: var(--fx); }
+.shell.theme-dark.fx-boxes main .card { --ink: var(--fx); --muted: color-mix(in srgb, var(--fx) 72%, #8894a4); color: var(--fx); }
+.shell.theme-dark.fx-boxes main .card :is(h1, h2, h3, h4, th) { color: var(--fx); }
+.shell:is(.fx-ribbon, .fx-all) .ribbons-on .sub-ribbon a.active, .shell:is(.fx-ribbon, .fx-all).ribbons-on .sub-ribbon a.active { color: var(--fx); }
+
+.shell.theme-nightot {
+  --ink: #e0a46e;
+  --muted: #a77450;
+  --line: #3a2216;
+  --bg: #000;
+  --card: #070303;
+  --accent: hsl(18 70% 50%);
+  --rib: hsl(0 60% 17%);
+  --rib2: hsl(0 50% 9%);
+  --rib-ink: #f0b07a;
+  --pt-bg: #0a0503;
+  --pt-line: hsl(0 55% 28%);
+  --ok: #b7c46a;
+  --bad: #ff7a5c;
+  --tint-l: 5%;
+  --tint-s: 0.5;
+  --tint-edge: 32%;
+}
+.shell.theme-nightot main :is(input, select, textarea, button) { color: var(--ink); }
+
+/* ---- status tags on the patient ribbon (RUL-142): a shape and a word each, not colour alone */
+.pt-tags { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-left: auto; }
+.pt-tag { padding: 0.12rem 0.6rem; border-radius: 999px; font-size: 0.84rem; font-weight: 600; border: 1px solid; white-space: nowrap; max-width: 28rem; overflow: hidden; text-overflow: ellipsis; }
+.pt-tag.allergy, .pt-tag.risk { background: #fdecea; border-color: #f0b8b3; color: #a1251b; }
+.pt-tag.diabetic { background: #f3ecff; border-color: #c9b2f0; color: #5b2bb5; }
+.pt-tag.dues { background: #fff4d6; border-color: #f0cf7a; color: #7a4d00; }
+.pt-tag.postop { background: #e3f0ff; border-color: #9cc2f0; color: #1d4f9c; }
+.shell.theme-dark .pt-tag.allergy, .shell.theme-dark .pt-tag.risk { background: #3a1513; border-color: #7a2c26; color: #ff9b8f; }
+.shell.theme-dark .pt-tag.diabetic { background: #261a3d; border-color: #5a3d8f; color: #cbb2ff; }
+.shell.theme-dark .pt-tag.dues { background: #33260a; border-color: #7a5a14; color: #ffd27a; }
+.shell.theme-dark .pt-tag.postop { background: #0f2238; border-color: #2c5a8f; color: #9cc8ff; }
+
+/* ---- desk tint (RUL-145): name at the left of the top ribbon, and a stripe in the desk colour */
+.has-desk .ribbons { border-top: 4px solid hsl(var(--desk-hue) 75% 50%); }
+.desk-badge { padding: 0.1rem 0.6rem; border-radius: 4px; font-size: 0.8rem; font-weight: 700; text-decoration: none; white-space: nowrap; background: hsl(var(--desk-hue) 75% 92%); color: hsl(var(--desk-hue) 75% 22%); border: 1px solid hsl(var(--desk-hue) 60% 60%); }
+.desk-pick { border-left: 6px solid hsl(var(--desk-hue, 0) 70% 50%); }
+.desk-pick:not([style]) { border-left-color: var(--line); }
+.desk-pick.on { font-weight: 700; box-shadow: 0 0 0 2px hsl(var(--desk-hue, 210) 70% 50% / 0.5); }
+
+/* ---- practice mode (RUL-148): striped ribbon that cannot be missed */
+.practice-band { padding: 0.15rem 1.2rem; font-weight: 800; letter-spacing: 0.08em; font-size: 0.8rem; text-align: center; color: #1a1a1a; background: repeating-linear-gradient(45deg, #ffd43b 0 14px, #fff3bf 14px 28px); border-bottom: 2px solid #1a1a1a; }
+.shell.practice .top { background: repeating-linear-gradient(45deg, #5c3d00 0 16px, #7a5200 16px 32px) !important; }
+.shell.practice .top, .shell.practice .top nav a, .shell.practice .top .brand, .shell.practice .top .who, .shell.practice .top .link { color: #fff !important; }
+
+/* ---- count badges (RUL-150) and pinned ribbon with More (RUL-149) */
+.nav-badge { display: inline-block; min-width: 1.25rem; margin-left: 0.3rem; padding: 0 0.35rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; line-height: 1.2rem; text-align: center; background: #e8590c; color: #fff; }
+.ribbons-on .top .nav-badge { background: #fff; color: var(--rib); }
+.nav-more { position: relative; }
+.nav-more-btn { font-size: 0.88rem; padding: 0.15rem 0.6rem; }
+.nav-more-pop { position: absolute; z-index: 50; top: calc(100% + 4px); left: 0; min-width: 14rem; display: flex; flex-direction: column; padding: 0.3rem; background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2); }
+.ribbons .top .nav-more-pop a { color: var(--ink); padding: 0.35rem 0.5rem; border-radius: 5px; border: none; font-weight: 500; }
+.ribbons .top .nav-more-pop a::before { display: none; }
+.ribbons .top .nav-more-pop a:hover, .ribbons .top .nav-more-pop a.active { background: hsl(var(--hue) 40% 92%); }
+.theme-dark .ribbons .top .nav-more-pop a:hover, .theme-dark .ribbons .top .nav-more-pop a.active { background: hsl(var(--hue) 30% 20%); }
+.nav-more-pop .nav-code { color: var(--muted) !important; }
+
+/* ---- open patients as tabs (RUL-151) */
+.pt-tabs { display: flex; gap: 0.25rem; padding: 0.2rem 1.2rem 0; background: var(--bg); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.pt-tab { display: inline-flex; align-items: center; border: 1px solid hsl(var(--tab-hue) 45% 70%); border-bottom: none; border-top: 3px solid hsl(var(--tab-hue) 65% 45%); border-radius: 6px 6px 0 0; background: hsl(var(--tab-hue) 50% 95%); }
+.pt-tab.on { background: var(--pt-bg); font-weight: 700; }
+.pt-tab button { border: none; background: none; padding: 0.15rem 0.5rem; font-size: 0.85rem; color: var(--ink); }
+.pt-tab .pt-tab-x { padding: 0.1rem 0.4rem; color: var(--muted); }
+.theme-dark .pt-tab { background: hsl(var(--tab-hue) 30% 15%); border-color: hsl(var(--tab-hue) 35% 35%); border-top-color: hsl(var(--tab-hue) 65% 55%); }
+
+/* ---- compact patient ribbon on scroll (RUL-152): name, age, ID and warning tags on one thin line */
+.pt-compact .pt-ribbon { padding-top: 0.15rem; padding-bottom: 0.15rem; flex-wrap: nowrap; overflow: hidden; gap: 1rem; }
+.pt-compact .pt-name { font-size: 1.02rem; }
+.pt-compact .pt-local { display: none; }
+.pt-compact .pt-who { flex-wrap: nowrap; min-width: 0; white-space: nowrap; }
+.pt-compact .pt-id { flex-basis: auto; }
+.pt-compact .pt-facts > span:not(.pt-age) { display: none; }
+.pt-compact .pt-tags { flex-wrap: nowrap; overflow: hidden; }
+.pt-compact .pt-tag { font-size: 0.76rem; padding: 0 0.5rem; max-width: 16rem; }
+.pt-compact .pt-tag.dues, .pt-compact .pt-tag.postop { display: none; }
+
+/* ---- queue side box on patient screens (RUL-154): seen dull, waiting bright */
+.queue-box { position: fixed; z-index: 20; right: 0; top: var(--stick-top, 0px); bottom: 0; width: 15rem; display: flex; flex-direction: column; gap: 0.3rem; padding: 0.5rem 0.5rem 2.5rem; background: var(--card); border-left: 3px solid hsl(var(--hue) var(--sat) 45%); box-shadow: -4px 0 12px rgba(15, 23, 42, 0.08); font-size: 0.88rem; }
+.queue-box.folded { top: calc(var(--stick-top, 0px) + 1rem); bottom: auto; width: auto; padding: 0.6rem 0.35rem; writing-mode: vertical-rl; border-radius: 8px 0 0 8px; border: 1px solid var(--line); border-right: none; background: hsl(var(--hue) var(--sat) 32%); color: #fff; font-weight: 600; cursor: pointer; }
+.qb-head { display: flex; justify-content: space-between; align-items: center; gap: 0.3rem; color: hsl(var(--hue) var(--sat) 28%); }
+.theme-dark .qb-head { color: var(--accent); }
+.qb-mine { margin: 0; font-size: 0.8rem; }
+.qb-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 0.2rem; }
+.qb-next { width: 100%; font-weight: 700; background: hsl(var(--hue) var(--sat) 32%); color: #fff; border-color: transparent; display: flex; justify-content: center; gap: 0.3rem; align-items: center; }
+.qb-next kbd { font-size: 0.65rem; }
+.theme-dark .qb-next { background: var(--accent); color: #0b0f14; }
+.qb-item { border-radius: 6px; border: 1px solid transparent; }
+.qb-row { width: 100%; display: grid; grid-template-columns: 2rem 1fr auto; gap: 0.3rem; align-items: center; text-align: left; padding: 0.3rem 0.4rem; border: none; background: none; font-size: 0.86rem; color: inherit; }
+.qb-item.waiting { background: hsl(var(--hue) 85% 94%); border-color: hsl(var(--hue) 70% 70%); color: var(--ink); font-weight: 600; }
+.qb-item.waiting .qb-no { background: hsl(var(--hue) var(--sat) 36%); color: #fff; }
+.qb-item.now { box-shadow: inset 4px 0 0 #2f9e44; }
+.qb-item.away { opacity: 0.75; border-style: dashed; }
+.qb-item.seen { background: transparent; color: #9aa4b1; font-weight: 400; opacity: 0.7; }
+.qb-item.seen .qb-no { background: #e5e8ec; color: #8a94a0; }
+.qb-item.here { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qb-pr { margin-right: 0.2rem; }
+.qb-line { display: flex; flex-wrap: wrap; gap: 0.2rem; align-items: center; padding: 0 0.35rem 0.3rem 2.6rem; font-size: 0.72rem; font-weight: 500; }
+.qb-tag { padding: 0 0.35rem; border-radius: 3px; background: #eef1f5; color: #445; }
+.qb-tag.dr { background: #e2f4e7; color: #1b7f3b; }
+.qb-tag.stage { background: #e6f0ff; color: #1d4ed8; }
+.qb-tag.back { background: #f3ecff; color: #6d28d9; }
+.qb-tag.away { background: #fdecea; color: #b3261e; }
+.qb-wait { padding: 0 0.35rem; border-radius: 3px; background: #eef1f5; color: #334; }
+.qb-wait.amber { background: #fde68a; color: #7c4a03; }
+.qb-wait.red { background: #fecaca; color: #991b1b; font-weight: 700; }
+.qb-acts { margin-left: auto; display: inline-flex; gap: 0.15rem; }
+.qb-mini { padding: 0 0.3rem; font-size: 0.72rem; line-height: 1.3rem; border-radius: 4px; }
+.qb-mini.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.qb-pick { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.35rem; border-top: 1px dashed var(--line); font-weight: 400; }
+.qb-pick input { font-size: 0.8rem; padding: 0.2rem 0.35rem; }
+.qb-no { text-align: center; border-radius: 4px; font-weight: 700; font-size: 0.8rem; padding: 0.05rem 0; }
+.qb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qb-age { font-size: 0.75rem; opacity: 0.8; }
+.theme-dark .qb-item.waiting { background: hsl(var(--hue) 45% 18%); border-color: hsl(var(--hue) 55% 40%); }
+.theme-dark .qb-item.seen { color: #6b7380; }
+.theme-dark .qb-item.seen .qb-no { background: #2a313b; color: #6b7380; }
+.theme-dark .qb-tag, .theme-dark .qb-wait { background: #2a313b; color: #cfd6df; }
+.theme-dark .qb-wait.amber { background: #5c4306; color: #ffe08a; }
+.theme-dark .qb-wait.red { background: #5c1a1a; color: #ffb3b3; }
+.queue-box { width: 17rem; }
+.shell.has-qbox main { padding-right: 18.2rem; }
+.shell.has-qbox-folded main { padding-right: 2.6rem; }
+
+/* ---- focus mode (RUL-153): ribbons, side boxes and other sections hidden; the patient line stays */
+.focus-mode .top, .focus-mode .sub-ribbon, .focus-mode .pt-tabs, .focus-mode .practice-band, .focus-mode .queue-box, .focus-mode .rail, .focus-mode .assist, .focus-mode .visit-head, .focus-mode .key-hints { display: none !important; }
+.focus-mode main:has(.focus-here) .card:not(.focus-here):not(:has(.focus-here)) { display: none; }
+.focus-mode .visit-split { grid-template-columns: minmax(0, 1fr) !important; }
+.focus-mode.has-qbox main { padding-right: 1.2rem; }
+.focus-exit { position: fixed; z-index: 40; right: 1rem; bottom: 1rem; background: var(--accent); color: #fff; border-color: var(--accent); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
+.theme-dark .focus-exit { color: #0b0f14; }
+
+@media (max-width: 1000px) {
+  .queue-box:not(.folded) { width: 12rem; }
+  .shell.has-qbox main { padding-right: 13rem; }
+}
+@media (max-width: 760px) {
+  .queue-box, .pt-tabs { display: none; }
+  .shell.has-qbox main, .shell.has-qbox-folded main { padding-right: 0.6rem; }
+}
+
+/* ---- Z8 My display */
+.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0.7rem; }
+.theme-card { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; padding: 0.6rem 0.7rem; text-align: left; border-radius: 8px; }
+.theme-card.on { border: 2px solid var(--accent); box-shadow: 0 0 0 2px hsl(var(--hue) var(--sat) 80% / 0.4); }
+.theme-name { font-weight: 600; }
+.theme-note { font-size: 0.8rem; color: var(--muted); }
+.swatches { display: flex; gap: 3px; padding: 4px; border-radius: 5px; background: #f4f6f9; }
+.swatches.dark { background: #0d1117; }
+.swatches i { width: 1.6rem; height: 0.9rem; border-radius: 3px; }
+.group-legend { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.group-chip { padding: 0.15rem 0.7rem; border-radius: 4px; font-size: 0.85rem; font-weight: 600; color: #fff; background: hsl(var(--hue) var(--sat) 30%); }
+.display-page fieldset { border: none; padding: 0; margin: 0.4rem 0 0.8rem; }
+.display-page fieldset:disabled { opacity: 0.5; }
+.fx-colours { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.fx-colour { display: inline-flex; align-items: center; gap: 0.4rem; }
+.fx-colour i { width: 1rem; height: 1rem; border-radius: 3px; border: 1px solid #555; }
+.fx-colour.on { border: 2px solid var(--accent); font-weight: 600; }
+
+@media (max-width: 760px) {
+  .sub-ribbon { padding: 0.15rem 0.5rem; }
+  .sub-ribbon .sub-group, .sub-ribbon .sub-here, .sub-ribbon .sub-sep, .sub-ribbon .sub-on-page, .sub-ribbon .sub-jump { display: none; }
+  .pt-ribbon { padding: 0.3rem 0.6rem; gap: 0.2rem 0.9rem; }
+  .pt-name { font-size: 1.1rem; }
+  .pt-facts { font-size: 0.82rem; gap: 0.1rem 0.9rem; }
+  .pt-facts > span:not(.pt-age):not(:nth-child(2)) { display: none; }
+  .pt-tags { flex-wrap: nowrap; overflow-x: auto; margin-left: 0; max-width: 100%; }
+  .pt-tag { font-size: 0.75rem; padding: 0 0.45rem; }
+  .has-desk .top .screen-tag .screen-name { display: none; }
+  .desk-badge { font-size: 0.72rem; padding: 0.05rem 0.4rem; }
+  .shell.ribbons-on .top { padding-top: calc(0.4rem + env(safe-area-inset-top)); }
+  .ribbons-on .menu-btn { background: rgba(255, 255, 255, 0.14); color: var(--rib-ink); border-color: rgba(255, 255, 255, 0.35); }
+  .shell.menu-open.ribbons-on .top nav a { border-bottom: 1px solid rgba(255, 255, 255, 0.2); border-radius: 0; }
+  .theme-dark .bottom-bar { background: var(--card); }
+}
+@media print {
+  .ribbons { display: none !important; }
+}
