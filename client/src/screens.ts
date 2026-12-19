@@ -10,6 +10,7 @@ const SCREENS: [RegExp, Screen][] = [
   [/^\/queue/, { code: 'R1', name: 'Queue' }],
   [/^\/patients\/new/, { code: 'R2', name: 'Patients' }],
   [/^\/patients\/[^/]+\/history/, { code: 'O7', name: 'Visit history and trends' }],
+  [/^\/patients\/[^/]+\/growth/, { code: 'O8', name: 'Growth chart' }],
   [/^\/patients\/[^/]+/, { code: 'R7', name: 'Patient page' }],
   [/^\/patients/, { code: 'R2', name: 'Patients' }],
   [/^\/appointments/, { code: 'R3', name: 'Appointments' }],

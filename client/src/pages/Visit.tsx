@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { EYES, EYE_SECTIONS, SECTION, VISIT_STATUS, ageOn, isRepeat, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
+import { EYES, EYE_SECTIONS, SECTION, VISIT_STATUS, ageMonthsOn, ageOn, sexKey, isRepeat, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
 import { useAssist, useHistory, useIcd10, useWorkupLists } from '../clinical/hooks';
 import { AssistPanel } from '../clinical/AssistPanel';
 import { HeaderStrip } from '../clinical/HeaderStrip';
@@ -14,6 +14,7 @@ import { WorkupsCard } from '../clinical/Workups';
 import { ClinicalContext, GradePick } from '../clinical/GradePick';
 import { GroupedPick, type OptionGroup } from '../clinical/GroupedPick';
 import { WheelInput, type ValueRange } from '../clinical/WheelInput';
+import { VitalsContext, VitalsInput } from '../clinical/Vitals';
 import { OrderedChips, byUse, useFrequent, type TickTopic } from '../clinical/OrderedChips';
 import { changedByWheel } from '../wheel';
 import { ChargesCard } from '../clinical/Charges';
@@ -202,6 +203,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
     <LockContext.Provider value={lock}>
     <VisitIdContext.Provider value={visit.id}>
     <CaseLists.Provider value={caseLists}>
+    <VitalsContext.Provider value={{ patientId: patient.id, months: ageMonthsOn(patient.dob, visit.visitDate), sex: sexKey(patient.sex) }}>
     <div className={eyeClinic ? 'eye-visit' : ''}>
       <div className="card sticky visit-head">
         <div className="row between wrap">
@@ -294,6 +296,7 @@ export function VisitPage({ me }: { me: SessionUser }) {
         </div>
       )}
     </div>
+    </VitalsContext.Provider>
     </CaseLists.Provider>
     </VisitIdContext.Provider>
     </LockContext.Provider>
@@ -374,6 +377,7 @@ function SectionEditor(props: {
   }, [initial]);
 
   const opts = (field: string) => options.filter((o) => o.field === field);
+  const { ranges: vitalRanges } = useContext(CaseLists);
   const update = (idx: number, values: Val[]) => {
     setEntries((all) => all.map((e, i) => (i === idx ? { ...e, values } : e)));
     setDirty(true);
@@ -481,6 +485,34 @@ function SectionEditor(props: {
             onAdd={(values) => (setEntries((all) => [...all, { entryId: null, group: n, values }]), setDirty(true))}
             onRemove={(i) => (setEntries((all) => all.filter((_, j) => j !== i)), setDirty(true))}
           />
+        ) : item.field === 'VIS-09' ? (
+          // vitals: one reading or several in the visit, each with its time and where it was taken (user 17 Dec 2026)
+          <div className="field-row" key={n}>
+            <div className="field-label">{item.label ?? fieldNames[item.field] ?? item.field}</div>
+            <div className="vital-readings">
+              {entries
+                .map((e, i) => ({ e, i }))
+                .filter((x) => x.e.group === 'main')
+                .map(({ e, i }, k, all) => (
+                  <div key={e.entryId ?? `new-${i}`} className={all.length > 1 ? 'vital-reading' : ''}>
+                    <VitalsInput
+                      opts={opts(item.field)}
+                      mine={e.values}
+                      editable={editable}
+                      put={(v) => update(i, v)}
+                      ranges={vitalRanges}
+                      first={k === 0}
+                      onRemove={k > 0 ? () => (setEntries((cur) => cur.filter((_, j) => j !== i)), setDirty(true)) : undefined}
+                    />
+                  </div>
+                ))}
+              {editable && (
+                <button type="button" className="link" onClick={() => (setEntries((cur) => [...cur, { entryId: null, group: 'main', values: [] }]), setDirty(true))} title="Vitals taken again later (ward, pre-op, post-op ...)">
+                  + Add another reading
+                </button>
+              )}
+            </div>
+          </div>
         ) : (
           <div className="field-row" key={n}>
             <div className="field-label">{item.label ?? fieldNames[item.field] ?? item.field}</div>
@@ -874,6 +906,7 @@ export function FieldInput({ use, values, opts, editable, onChange, compact }: {
     }
     case 'number-per-option':
     case 'text-per-option':
+      if (use.field === 'VIS-09') return <VitalsInput opts={opts} mine={mine} editable={editable} put={put} ranges={ranges} />;
       return (
         <span className="chips">
           {opts.map((o) => {

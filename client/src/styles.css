@@ -182,6 +182,7 @@ select.chart { max-width: 12rem; }
 input.numbox { width: 6.2rem; text-align: right; font-variant-numeric: tabular-nums; }
 input.numbox.axis { width: 4.6rem; }
 input.numbox.bad { border-color: var(--bad); background: #fff5f5; }
+input.numbox.warn { border-color: #d98e04; background: #fff8e6; }
 input.numbox.high { border-color: var(--bad); color: var(--bad); font-weight: 700; }
 input.time { width: 7.5rem; }
 .rx-row { border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem 0.7rem; margin-bottom: 0.7rem; }
@@ -328,6 +329,9 @@ table.trend td:first-child, table.trend th:first-child { text-align: left; }
 .legend-line i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; }
 .grouped-group, .grouped-label { display: block; }
 .wheel-wrap { position: relative; display: inline-block; }
+.wheel-pair { display: inline-flex; align-items: center; gap: 0.2rem; }
+.param .wheel-pair input { width: 62px; }
+.wheel-pair .slash { color: var(--muted); font-weight: 600; }
 .wheel-hint { position: absolute; z-index: 45; top: calc(100% + 4px); left: 0; min-width: 230px; display: flex; flex-direction: column; gap: 0.1rem; background: #1d2433; color: #fff; border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2); pointer-events: none; white-space: nowrap; }
 .wheel-hint .muted { color: #c7d0db; }
 
@@ -663,6 +667,39 @@ main { max-width: none; }
 .visit-head .lock-bar, .visit-head .error { margin: 0.2rem 0; }
 .eye-status .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0; }
 .bio-alert { background: #fff7ed; border-left: 3px solid #f59e0b; padding: 0.2rem 0.5rem; margin-top: 0.25rem; }
+
+/* vitals by age and sex, growth chart (O8) */
+.vitals-top { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; margin-bottom: 0.4rem; }
+.vital-chip { border: 1px solid var(--line); border-radius: 999px; padding: 0.05rem 0.6rem; color: var(--ink); background: #f4f7fa; }
+.vital-chip.amber { border-color: #d98e04; background: #fff8e6; }
+.vital-chip.red { border-color: var(--bad); background: #fff5f5; }
+.vital-link { font-weight: 600; }
+.param .centile { font-size: 0.75rem; color: var(--muted); }
+.param .centile.warn { color: #a86a00; font-weight: 700; }
+.param.wide { min-width: 280px; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--muted); }
+.vital-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.3rem 1rem; margin: 0.6rem 0; }
+.vital-ticks .tick { flex-direction: row; align-items: center; gap: 0.4rem; color: var(--ink); }
+.growth-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 1rem; }
+.growth-chart { margin: 0; }
+.growth-chart svg { width: 100%; height: auto; display: block; }
+.g-grid { stroke: #eef1f4; stroke-width: 1; }
+.g-axis { font-size: 11px; fill: var(--muted); }
+.g-label { font-size: 10px; fill: var(--muted); }
+.g-curve { fill: none; stroke: #b4bcc6; stroke-width: 1; }
+.g-curve.edge { stroke: #8994a1; stroke-width: 1.5; }
+.g-curve.mid { stroke: #5f6b7a; stroke-width: 2; }
+.g-cut { fill: none; stroke: #8994a1; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.g-seam { stroke: #d9dee5; stroke-dasharray: 2 3; }
+.g-patient { fill: none; stroke: var(--accent); stroke-width: 2; }
+.g-dot { fill: var(--accent); stroke: #fff; stroke-width: 2; }
+.g-tip rect { fill: #1d2433; }
+.g-tip text { fill: #fff; font-size: 11px; }
+@media print { .growth-grid { grid-template-columns: 1fr 1fr; } .growth-chart { break-inside: avoid; } }
+.vital-readings { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
+.vital-reading { border-left: 3px solid var(--line); padding-left: 0.6rem; }
+.vitals-reading { margin-bottom: 0.3rem; gap: 0.8rem; }
+.vitals-reading label.inline { flex-direction: row; align-items: center; gap: 0.4rem; font-size: 0.82rem; }
+.scroll-x { overflow-x: auto; }
 
 /* ---------------------------------------------------------------- front desk (PR B) */
 .alert-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; margin: 0.3rem 0; padding: 0.35rem 0.7rem; border: 2px solid #c62828; border-radius: 6px; background: #fdecea; color: #8e0000; font-size: 0.95rem; }
