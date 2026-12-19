@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, gte, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, notInArray, sql } from 'drizzle-orm';
 import { APPOINTMENT_STATUS, AppointmentRequest, AppointmentStatusRequest, SECTION } from '@avc/shared';
 import { soleDoctorId } from './lists.js';
 import type { AppContext } from '../app.js';
@@ -7,6 +7,38 @@ import { appUser, appointment, patient } from '../db/schema.js';
 import { logActivity } from '../audit/log.js';
 import { HttpError, actorOf, parse, requireAccess } from '../http.js';
 import { createVisit } from './visits.js';
+import { ruleValues } from './rules.js';
+import { closedDaySet, doctorDays, doctorsWithSittings } from '../core/schedule.js';
+import type { DbOrTx } from '../db/index.js';
+
+const OUTSIDE = 'OUTSIDE_SITTING';
+
+/**
+ * Why a booking does not fit the doctor's timetable (Z1 Timings), or null when it fits. A doctor with no sittings
+ * at all is not checked, so a clinic that has not set timings books as before. The message starts with
+ * OUTSIDE_SITTING so the screen can ask "Book anyway?".
+ */
+export async function outsideSitting(db: DbOrTx, q: { doctorId: string; branchId: string; startAt: Date }): Promise<string | null> {
+  if (!(await doctorsWithSittings(db, [q.doctorId])).has(q.doctorId)) return null;
+  const d = q.startAt;
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const time = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if ((await closedDaySet(db))(date)) return `${OUTSIDE}: the clinic is closed on this day.`;
+  const days = await doctorDays(db, { doctorId: q.doctorId, branchId: q.branchId, from: date, to: date, includeClosed: true });
+  if (!days.length) return `${OUTSIDE}: the doctor does not sit on this day in this branch.`;
+  const s = days.find((x) => time >= x.from && time < x.to);
+  if (!s) return `${OUTSIDE}: the doctor sits ${days.map((x) => `${x.from} to ${x.to}`).join(' and ')} on this day; ${time} is outside.`;
+  if (s.maxPatients != null) {
+    const start = new Date(`${date}T${s.from}:00`);
+    const end = new Date(`${date}T${s.to}:00`);
+    const [n] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(appointment)
+      .where(and(eq(appointment.doctorId, q.doctorId), eq(appointment.branchId, q.branchId), gte(appointment.startAt, start), lt(appointment.startAt, end), notInArray(appointment.status, ['APS-05', 'APS-06'])));
+    if ((n?.n ?? 0) >= s.maxPatients) return `${OUTSIDE}: this sitting already has ${n!.n} of its ${s.maxPatients} patients.`;
+  }
+  return null;
+}
 
 export function appointmentRoutes(app: FastifyInstance, ctx: AppContext) {
   /** Appointments of one day (server local date). */
@@ -51,6 +83,12 @@ export function appointmentRoutes(app: FastifyInstance, ctx: AppContext) {
   app.post('/api/appointments', { preHandler: requireAccess(SECTION.queue, 'edit') }, async (req) => {
     const body = parse(AppointmentRequest, req.body);
     const me = req.user!;
+    const doctorId = body.doctorId ?? (await soleDoctorId(ctx.db, me.branchId));
+    // RUL-133: a booking outside the doctor's sitting, on a closed day or over their most patients asks once
+    if (doctorId && !body.outside && (await ruleValues(ctx.db)).on('RUL-133', true)) {
+      const why = await outsideSitting(ctx.db, { doctorId, branchId: me.branchId, startAt: new Date(body.startAt) });
+      if (why) throw new HttpError(409, why);
+    }
     const [a] = await ctx.db
       .insert(appointment)
       .values({
@@ -59,7 +97,7 @@ export function appointmentRoutes(app: FastifyInstance, ctx: AppContext) {
         patientId: body.patientId ?? null,
         name: body.name ?? null,
         mobile: body.mobile || null,
-        doctorId: body.doctorId ?? (await soleDoctorId(ctx.db)),
+        doctorId,
         startAt: new Date(body.startAt),
         minutes: body.minutes,
         reason: body.reason ?? null,

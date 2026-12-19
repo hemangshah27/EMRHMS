@@ -10,6 +10,7 @@ const SCREENS: [RegExp, Screen][] = [
   [/^\/queue/, { code: 'R1', name: 'Queue' }],
   [/^\/patients\/new/, { code: 'R2', name: 'Patients' }],
   [/^\/patients\/[^/]+\/history/, { code: 'O7', name: 'Visit history and trends' }],
+  [/^\/patients\/[^/]+\/growth/, { code: 'O8', name: 'Growth chart' }],
   [/^\/patients\/[^/]+/, { code: 'R7', name: 'Patient page' }],
   [/^\/patients/, { code: 'R2', name: 'Patients' }],
   [/^\/appointments/, { code: 'R3', name: 'Appointments' }],
@@ -19,11 +20,13 @@ const SCREENS: [RegExp, Screen][] = [
   [/^\/print\//, { code: 'P1', name: 'Prints' }],
   [/^\/reports/, { code: 'G2', name: 'Reports' }],
   [/^\/settings/, { code: 'Z2', name: 'Settings' }],
+  [/^\/organisation/, { code: 'Z1', name: 'Organisation setup' }],
   [/^\/masters/, { code: 'Z3', name: 'Masters' }],
   [/^\/users/, { code: 'Z4', name: 'Users and access' }],
   [/^\/activity/, { code: 'Z5', name: 'Activity log' }],
   [/^\/backups/, { code: 'Z6', name: 'Backups' }],
   [/^\/keys/, { code: 'Z7', name: 'My function keys' }],
+  [/^\/display/, { code: 'Z8', name: 'My display and colours' }],
 ];
 
 export function screenOf(path: string): Screen | null {

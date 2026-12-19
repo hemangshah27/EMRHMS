@@ -22,12 +22,16 @@ import { billingRoutes } from './routes/billing.js';
 import { settingsRoutes } from './routes/settings.js';
 import { clinicalRoutes } from './routes/clinical.js';
 import { registryRoutes } from './routes/registry.js';
+import { followUpRoutes } from './routes/followup.js';
 import { flagRoutes } from './routes/flags.js';
 import { printRoutes } from './routes/prints.js';
+import { vitalsRoutes } from './routes/vitals.js';
 import { frontDeskRoutes } from './routes/frontdesk.js';
 import { moneyRoutes } from './routes/money.js';
 import { medicineRoutes } from './routes/medicines.js';
 import { dispenseRoutes } from './routes/dispense.js';
+import { orgSetupRoutes } from './routes/orgsetup.js';
+import { printTrailRoutes } from './routes/printtrail.js';
 import { keyRoutes } from './routes/keys.js';
 import { ruleRoutes } from './routes/rules.js';
 import { timelineRoutes } from './routes/timeline.js';
@@ -93,10 +97,14 @@ export async function buildApp(ctx: AppContext, opts: { logger?: boolean } = {})
   registryRoutes(app, ctx);
   flagRoutes(app, ctx);
   printRoutes(app, ctx);
+  vitalsRoutes(app, ctx);
   frontDeskRoutes(app, ctx);
   moneyRoutes(app, ctx);
   medicineRoutes(app, ctx);
   dispenseRoutes(app, ctx);
+  followUpRoutes(app, ctx);
+  orgSetupRoutes(app, ctx);
+  printTrailRoutes(app, ctx);
 
   // In production the server also serves the built browser app.
   if (existsSync(ctx.config.clientDistDir)) {

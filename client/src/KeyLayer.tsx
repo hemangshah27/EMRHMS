@@ -80,6 +80,9 @@ export function KeyLayer({ links, onSwitchUser }: { links: { to: string; label: 
         case 'case-paper':
           if (!s?.visitId) return needPatient();
           return nav(`/visits/${s.visitId}`);
+        case 'follow-up':
+          if (!s?.visitId) return say('Select a visit first: click the patient in the queue, or open their case paper.');
+          return nav(`/visits/${s.visitId}?fu=1`);
         case 'print':
           return say('Nothing to print on this screen. Open a bill or a case paper first.');
         case 'home':

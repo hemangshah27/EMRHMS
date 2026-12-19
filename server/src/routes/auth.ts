@@ -14,12 +14,12 @@ export function authRoutes(app: FastifyInstance, ctx: AppContext) {
     const [u] = await ctx.db.select().from(appUser).where(eq(appUser.username, body.username)).limit(1);
     const ok = u ? await verifyPassword(u.passwordHash, body.password) : (await verifyPassword(await dummyHash(), body.password), false);
     const base = { workstation: workstationOf(req), ip: req.ip };
-    if (!u || !ok || !u.active) {
+    if (!u || !ok || !u.active || !u.loginEnabled) {
       await logActivity(ctx.db, { userId: u?.id ?? null, username: body.username, organisationId: u?.organisationId ?? null, branchId: u?.branchId ?? null, ...base }, {
         action: 'login.failed',
         entity: 'user',
         entityId: u?.id ?? null,
-        after: { reason: !u ? 'unknown user' : !u.active ? 'user inactive' : 'wrong password' },
+        after: { reason: !u ? 'unknown user' : !u.active ? 'user inactive' : !u.loginEnabled ? 'no login (listed only)' : 'wrong password' },
       });
       throw new HttpError(401, 'Wrong username or password');
     }

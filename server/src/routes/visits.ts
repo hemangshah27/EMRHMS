@@ -25,6 +25,7 @@ import { icd10 } from '../clinical/masters.js';
 import { assistForVisit } from '../clinical/assist.js';
 import { AREA, moveToArea, queueTimeline } from '../core/timeline.js';
 import { ruleValues } from './rules.js';
+import { hasFollowUp } from './followup.js';
 import { openNotes } from './frontdesk.js';
 import { duesOf } from './money.js';
 
@@ -77,7 +78,7 @@ export async function createVisit(
       mode: v.mode ?? (v.appointmentId ? 'VIS-10-002' : 'VIS-10-001'),
       status: VISIT_STATUS.waiting,
       // with one doctor in the clinic, the visit is theirs without anyone picking the name
-      doctorId: v.doctorId ?? (await soleDoctorId(db)),
+      doctorId: v.doctorId ?? (await soleDoctorId(db, me.branchId)),
       appointmentId: v.appointmentId ?? null,
       createdBy: me.id,
     })
@@ -139,6 +140,12 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
       // forced checks (FC-01, SA-31, SA-57 ...): the doctor confirms or dismisses each before closing
       const a = await assistForVisit(ctx.db, req.params.id, req.user!.organisationId);
       if (a.blockers.close.length) throw new HttpError(409, 'Before closing this visit, confirm or dismiss these checks', a.blockers.close.map((m) => ({ path: 'Clinical assist', message: m })));
+      // government rule (RUL-109): always give a follow-up (a date, or None / SOS with a reason)
+      const rv = await ruleValues(ctx.db);
+      if (rv.on('RUL-107', true) && rv.on('RUL-109', false)) {
+        const cur = await loadVisit(ctx.db, req.params.id, req.user!.organisationId);
+        if (!(await hasFollowUp(ctx.db, cur))) throw new HttpError(409, 'Fix the follow-up before closing this visit (F9 or the Follow-up button)');
+      }
     }
     return ctx.db.transaction(async (tx) => {
       const before = await loadVisit(tx, req.params.id, req.user!.organisationId);
@@ -171,6 +178,50 @@ export function visitRoutes(app: FastifyInstance, ctx: AppContext) {
         before: { status: before.status, doctorId: before.doctorId },
         after: { status: after!.status, doctorId: after!.doctorId, reason: body.reason ?? null },
       });
+      return { visit: after };
+    });
+  });
+
+  /**
+   * Queue side box (18 Dec 2026). Priority mark with the reason (RUL-159): moves the patient up the box;
+   * null clears it. The number (token) never changes.
+   */
+  app.post<{ Params: { id: string } }>('/api/visits/:id/priority', { preHandler: requireAny([SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests], 'edit') }, async (req) => {
+    const body = (req.body ?? {}) as { priority?: string | null; note?: string | null };
+    const priority = body.priority ?? null;
+    if (priority !== null && !['emergency', 'postop', 'senior', 'child', 'other'].includes(priority)) throw new HttpError(400, 'Unknown priority');
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+    if (priority && !note) throw new HttpError(400, 'Give the reason for moving the patient up');
+    if (!(await ruleValues(ctx.db)).on('RUL-159', true)) throw new HttpError(403, 'Priority marks are switched off (Settings > Rules RUL-159)');
+    return ctx.db.transaction(async (tx) => {
+      const before = await loadVisit(tx, req.params.id, req.user!.organisationId);
+      const [after] = await tx
+        .update(visit)
+        .set({ priority, priorityNote: priority ? note : null, priorityBy: priority ? req.user!.id : null, priorityAt: priority ? new Date() : null })
+        .where(eq(visit.id, before.id))
+        .returning();
+      await logActivity(tx, actorOf(req), { action: 'visit.priority', entity: 'visit', entityId: before.id, section: SECTION.queue, before: { priority: before.priority, note: before.priorityNote }, after: { priority, note } });
+      return { visit: after };
+    });
+  });
+
+  /** Called but not present (RUL-160): the patient moves down the box and keeps their number; present = back in place. */
+  app.post<{ Params: { id: string } }>('/api/visits/:id/presence', { preHandler: requireAny([SECTION.queue, SECTION.examination, SECTION.diagnosisRx, SECTION.visionRefraction, SECTION.eyeExam, SECTION.eyeTests], 'edit') }, async (req) => {
+    const present = Boolean((req.body as { present?: boolean } | undefined)?.present);
+    if (!(await ruleValues(ctx.db)).on('RUL-160', true)) throw new HttpError(403, 'Not present is switched off (Settings > Rules RUL-160)');
+    return ctx.db.transaction(async (tx) => {
+      const before = await loadVisit(tx, req.params.id, req.user!.organisationId);
+      const [after] = await tx
+        .update(visit)
+        .set(
+          present
+            ? { notPresentAt: null }
+            : { notPresentAt: new Date(), notPresentCount: before.notPresentCount + 1, ...(before.status === VISIT_STATUS.engaged && { status: VISIT_STATUS.waiting }) },
+        )
+        .where(eq(visit.id, before.id))
+        .returning();
+      if (!present && before.status === VISIT_STATUS.engaged) await moveToArea(tx, { organisationId: before.organisationId, visitId: before.id, area: null, userId: req.user!.id, at: new Date() });
+      await logActivity(tx, actorOf(req), { action: present ? 'visit.present' : 'visit.not-present', entity: 'visit', entityId: before.id, section: SECTION.queue });
       return { visit: after };
     });
   });

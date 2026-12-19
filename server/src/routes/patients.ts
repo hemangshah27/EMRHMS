@@ -58,6 +58,7 @@ function patientValues(p: PatientInputT) {
     altMobile: p.altMobile || null,
     mobileCc: p.mobileCc || null,
     altMobileCc: p.altMobileCc || null,
+    ...(p.email !== undefined && { email: p.email || null }),
     address: p.address ?? null,
     city: p.city ?? null,
     bloodGroup: p.bloodGroup ?? null,

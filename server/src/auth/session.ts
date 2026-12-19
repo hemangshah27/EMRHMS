@@ -49,7 +49,7 @@ export async function resolveSession(db: DbOrTx, token: string, hours: number): 
     .innerJoin(appUser, eq(appUser.id, session.userId))
     .where(and(eq(session.tokenHash, th), gt(session.expiresAt, now)))
     .limit(1);
-  if (!row || !row.u.active) return null;
+  if (!row || !row.u.active || !row.u.loginEnabled) return null;
   // Slide the expiry at most once a minute to keep writes low.
   if (now.getTime() - row.s.lastSeenAt.getTime() > 60_000) {
     await db
@@ -63,7 +63,10 @@ export async function resolveSession(db: DbOrTx, token: string, hours: number): 
     displayName: row.u.displayName,
     language: row.u.language as Language,
     organisationId: row.u.organisationId,
-    branchId: row.u.branchId,
+    // an all-branches user (the owner) works in the branch picked for this session (RUL-131)
+    branchId: (row.u.allBranches && row.s.branchId) || row.u.branchId,
+    homeBranchId: row.u.branchId,
+    allBranches: row.u.allBranches,
     grants: await loadGrants(db, row.u.id),
   };
 }

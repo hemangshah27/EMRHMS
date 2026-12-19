@@ -31,7 +31,16 @@ export type CoreLists = {
   /** CORE "Payer details" boxes (RUL-089) and their pick lists by list code (INS, TPA, GVS, PHR). */
   payerFields: PayerField[];
   payerLists: Record<string, FormOpt[]>;
-  doctors: { id: string; name: string }[];
+  doctors: { id: string; name: string; kind: string | null; specialty: string | null; departmentId: string | null }[];
+  /** Organisation setup (Z1): CORE "Form lists" DRK, STD, DTL, MCL, SSN, SCP, BRM, CDP. */
+  doctorKinds: FormOpt[];
+  designations: FormOpt[];
+  titles: FormOpt[];
+  councils: FormOpt[];
+  sessions: FormOpt[];
+  sittingPatterns: FormOpt[];
+  branchModes: FormOpt[];
+  departmentStarters: FormOpt[];
 };
 
 export function useCoreLists() {
@@ -48,6 +57,8 @@ export type CasePaperLists = {
   /** Vital ranges by option code (CORE "Value ranges"). */
   /** Specialty defaults (CORE "Specialty defaults"): options shown first for the specialties switched on. */
   firsts?: Record<string, { codes: string[]; specialty: string[] }>;
+  /** Tick list topics (CORE "Tick list topics", RUL-106) */
+  topics?: { code: string; field: string; topic: string; options: string[] }[];
   ranges?: Record<string, { from: number; to: number; step: number; unit: string | null; usual: string | null; normal: number | null; name: string }[]>;
 };
 

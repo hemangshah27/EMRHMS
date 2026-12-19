@@ -5,7 +5,7 @@
  * visit list, the points for the trend table and graphs, and the treatment timeline.
  */
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
-import { DX_RULE_OUT, FOLLOW_UP_DAYS, ageOn, latestFlags, visitPoints, VISIT_STATUS, type EyeSide, type Flag, type VisitPoints } from '@avc/shared';
+import { DX_RULE_OUT, FOLLOW_UP_DAYS, followUpWindow, followUpWords, ageOn, latestFlags, visitPoints, VISIT_STATUS, type EyeSide, type Flag, type VisitPoints } from '@avc/shared';
 import { HttpError } from '../http.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, bill, headerNote, observation, patient, visit } from '../db/schema.js';
@@ -46,7 +46,11 @@ export interface PatientHistory {
   }[];
   points: VisitPoints[];
   labels: Record<string, string>;
+  /** Status tags for the patient ribbon (RUL-142): diabetic (from history words or a diagnosis) and the last surgery done (SX-02). */
+  status: { diabetic: string | null; lastSurgery: { date: string; what: string } | null };
 }
+
+const DIABETIC = /diabet|\bt[12]\s?dm\b|\bdm\b|\biddm\b|\bniddm\b|madhumeh|मधुमेह|ડાયાબિટ/i;
 
 const SERO = /\bhiv\b|hbsag|\bhcv\b|hepatitis [bc]|sero.?positive|\brvd\b/i;
 const ALERT = /anticoag|warfarin|acitrom|clopidogrel|aspirin|apixaban|rivaroxaban|dabigatran|blood thinner|tamsulosin|alfuzosin|one.?eyed|only (seeing )?eye|pacemaker/i;
@@ -143,7 +147,14 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
     const ordered = f.workupTicks.filter((t) => /-I\d+$/.test(t.item)).map((t) => items.get(t.item) ?? t.item);
     if (ordered.length) pending.push(`Tests ordered ${last.v.visitDate}: ${[...new Set(ordered)].join(', ')}`);
     const fu = f.followUp ? FOLLOW_UP_DAYS[f.followUp] : undefined;
-    if (fu) {
+    // the follow-up box (RUL-107) gives an exact date (and time): it wins over the ADV-04 interval
+    const box = last.v.followUpDate;
+    if (box) {
+      const t = last.v.followUpTime;
+      const pr = (last.v.followUpPrecision ?? 'day') as 'day' | 'week' | 'month';
+      const end = followUpWindow(box, pr)[1];
+      pending.push(`Follow-up ${pr === 'day' ? `on ${box}${t ? ` at ${t}` : ''}` : followUpWords(box, pr)}${!asOf && end < opts.today ? ' (overdue)' : ''}`);
+    } else if (fu) {
       const due = new Date(Date.parse(last.v.visitDate) + fu * 86400000).toISOString().slice(0, 10);
       pending.push(`Follow-up ${lab(f.followUp)} from ${last.v.visitDate}: due ${due}${!asOf && due < opts.today ? ' (overdue)' : ''}`);
     }
@@ -167,7 +178,15 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
     lastVisit = { id: before.v.id, date: before.v.visitDate, doctor: before.doctor, diagnoses: row.diagnoses, plan: [...row.medicines.map((m) => `${m.eye ? `${m.eye} ` : ''}${m.text}`), ...row.procedures] };
   }
 
+  // status tags: diabetic, last surgery done
+  const diabetic = histWords.find((w) => DIABETIC.test(w)) ?? active.find((d) => DIABETIC.test(d.label))?.label ?? null;
+  let lastSurgery: PatientHistory['status']['lastSurgery'] = null;
+  for (const { v } of visits) {
+    const done = obs.filter((o) => o.visitId === v.id && o.fieldCode === 'SX-02').map((o) => `${o.eye ? `${o.eye} ` : ''}${o.valueCode ? lab(o.valueCode) : (o.valueText ?? '')}`.trim());
+    if (done.length) lastSurgery = { date: v.visitDate, what: done.join(', ') };
+  }
+
   const usedLabels: Record<string, string> = {};
   for (const [k, v] of labels) usedLabels[k] = v;
-  return { asOf, diagnoses: active, flags, pending, alerts, lastVisit, visits: visitRows.reverse(), points, labels: usedLabels };
+  return { asOf, diagnoses: active, flags, pending, alerts, lastVisit, visits: visitRows.reverse(), points, labels: usedLabels, status: { diabetic, lastSurgery } };
 }

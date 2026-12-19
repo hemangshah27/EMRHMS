@@ -73,7 +73,12 @@ export interface SessionUser {
   displayName: string;
   language: Language;
   organisationId: string;
+  /** The branch this session works in (an all-branches user can switch it). */
   branchId: string;
+  /** The user's own branch. */
+  homeBranchId?: string;
+  /** Sees every branch and may switch (the owner); others see only their own branch. */
+  allBranches?: boolean;
   grants: { section: string; view: boolean; edit: boolean }[];
 }
 

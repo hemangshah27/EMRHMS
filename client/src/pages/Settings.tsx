@@ -1,6 +1,7 @@
 import { RulesCard } from '../clinical/RulesCard';
 import { PackagesCard } from '../clinical/Money';
 import { useRules } from '../lists';
+import { VitalsSettingsCard } from '../clinical/Vitals';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PRINT_WORD_FIELDS, SECTION, printWord, type LetterheadSettings, type PrintWordOverrides, type SessionUser } from '@avc/shared';
@@ -64,6 +65,7 @@ export function SettingsPage({ me }: { me: SessionUser }) {
     <div>
       {msg && <p className="banner">{msg}</p>}
       <RulesCard editable={editable} />
+      <VitalsSettingsCard editable={editable} />
       <div className="card">
         <h2>Letterhead for prints</h2>
         <div className="form-grid">
@@ -131,6 +133,8 @@ export function SettingsPage({ me }: { me: SessionUser }) {
       </div>
       <PackagesCard editable={editable} services={r} />
       <PrintWordsCard editable={editable || canEdit(me, SECTION.diagnosisRx)} />
+      <ClosedDaysCard editable={editable || canEdit(me, SECTION.queue)} />
+      <EmailCard editable={editable} />
     </div>
   );
 }
@@ -211,6 +215,160 @@ function PrintWordsCard({ editable }: { editable: boolean }) {
           {msg && <span className="muted">{msg}</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+type EmailAccount = { host: string; port: number; secure: boolean; user: string; from: string; fromName?: string; hasPassword?: boolean };
+
+/**
+ * Settings > Email (follow-up box, RUL-113): the clinic mail account the software sends visit papers from.
+ * Gmail: smtp.gmail.com, port 465, TLS on, and an app password (Google account > Security > App passwords).
+ * The password is kept on the clinic server and never shown again.
+ */
+function EmailCard({ editable }: { editable: boolean }) {
+  const rules = useRules();
+  const q = useQuery({ queryKey: ['email-settings'], queryFn: () => api<{ email: EmailAccount | null }>('/api/settings/email') });
+  const [f, setF] = useState<EmailAccount & { password: string }>({ host: '', port: 465, secure: true, user: '', from: '', fromName: '', password: '' });
+  const [test, setTest] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (q.data?.email) setF((x) => ({ ...x, ...q.data!.email!, password: '' }));
+  }, [q.data]);
+  const save = async () => {
+    setMsg('');
+    try {
+      await api('/api/settings/email', { method: 'PUT', body: { host: f.host, port: Number(f.port), secure: f.secure, user: f.user, password: f.password || undefined, from: f.from, fromName: f.fromName || undefined } });
+      setMsg('Saved.');
+      void q.refetch();
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  const sendTest = async () => {
+    setMsg('Sending a test email…');
+    try {
+      await api('/api/settings/email/test', { body: { to: test } });
+      setMsg(`Test email sent to ${test}.`);
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  return (
+    <div className="card">
+      <h2>Email (clinic mail account)</h2>
+      <p className="muted small">
+        {rules.on('RUL-113', false)
+          ? 'Visit papers are emailed from this account (RUL-113 on). Needs internet on the clinic server.'
+          : 'Now: the PDF is saved and the mail app opens (RUL-113 off). Fill this in and switch RUL-113 on to send from the software.'}{' '}
+        Gmail: smtp.gmail.com, port 465, TLS on, and an app password.
+      </p>
+      <div className="form-grid">
+        <label>
+          Mail server
+          <input value={f.host} disabled={!editable} onChange={(e) => setF({ ...f, host: e.target.value })} placeholder="smtp.gmail.com" />
+        </label>
+        <label>
+          Port
+          <input className="num" value={f.port} disabled={!editable} onChange={(e) => setF({ ...f, port: Number(e.target.value.replace(/\D/g, '')) || 0 })} />
+        </label>
+        <label className="tick">
+          <input type="checkbox" checked={f.secure} disabled={!editable} onChange={(e) => setF({ ...f, secure: e.target.checked })} /> TLS from the start (port 465)
+        </label>
+        <label>
+          User name
+          <input value={f.user} disabled={!editable} onChange={(e) => setF({ ...f, user: e.target.value })} autoComplete="off" />
+        </label>
+        <label>
+          Password {q.data?.email?.hasPassword && <span className="muted small">(saved; leave empty to keep)</span>}
+          <input type="password" value={f.password} disabled={!editable} onChange={(e) => setF({ ...f, password: e.target.value })} autoComplete="new-password" />
+        </label>
+        <label>
+          From address
+          <input type="email" value={f.from} disabled={!editable} onChange={(e) => setF({ ...f, from: e.target.value })} />
+        </label>
+        <label>
+          From name
+          <input value={f.fromName ?? ''} disabled={!editable} onChange={(e) => setF({ ...f, fromName: e.target.value })} placeholder="Clinic name" />
+        </label>
+      </div>
+      {editable && (
+        <div className="row wrap">
+          <button className="primary" onClick={() => void save()}>
+            Save
+          </button>
+          <input type="email" placeholder="send a test to…" value={test} onChange={(e) => setTest(e.target.value)} />
+          <button onClick={() => void sendTest()} disabled={!test}>
+            Send test
+          </button>
+        </div>
+      )}
+      {msg && <p className="muted">{msg}</p>}
+    </div>
+  );
+}
+
+type Closed = { weekly: number[]; dates: { date: string; note?: string | null }[] };
+const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** Settings > Closed days (RUL-117): weekly off days and holidays; a follow-up date on one moves to the next open day (or the day before). */
+function ClosedDaysCard({ editable }: { editable: boolean }) {
+  const q = useQuery({ queryKey: ['closed-days'], queryFn: () => api<{ closed: Closed }>('/api/settings/closed-days') });
+  const [c, setC] = useState<Closed>({ weekly: [], dates: [] });
+  const [d, setD] = useState('');
+  const [note, setNote] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    if (q.data) setC(q.data.closed);
+  }, [q.data]);
+  const save = async (next: Closed) => {
+    setC(next);
+    setMsg('');
+    try {
+      await api('/api/settings/closed-days', { method: 'PUT', body: next });
+      setMsg('Saved.');
+    } catch (e) {
+      setMsg(errorText(e));
+    }
+  };
+  const today = new Date().toLocaleDateString('en-CA');
+  return (
+    <div className="card">
+      <h2>Closed days</h2>
+      <p className="muted small">A follow-up that falls on a closed day moves to the next open day (Settings &gt; Rules RUL-117; off: the day before).</p>
+      <div className="row wrap">
+        <span>Weekly off:</span>
+        {WEEK.map((w, i) => (
+          <label key={w} className="tick">
+            <input type="checkbox" disabled={!editable} checked={c.weekly.includes(i)} onChange={(e) => void save({ ...c, weekly: e.target.checked ? [...c.weekly, i] : c.weekly.filter((x) => x !== i) })} /> {w}
+          </label>
+        ))}
+      </div>
+      {editable && (
+        <div className="row wrap">
+          <input type="date" value={d} min={today} onChange={(e) => setD(e.target.value)} />
+          <input placeholder="Holiday / reason" value={note} onChange={(e) => setNote(e.target.value)} />
+          <button disabled={!d} onClick={() => (void save({ ...c, dates: [...c.dates.filter((x) => x.date !== d), { date: d, note: note || null }] }), setD(''), setNote(''))}>
+            Add closed day
+          </button>
+        </div>
+      )}
+      <div className="row wrap">
+        {c.dates
+          .filter((x) => x.date >= today)
+          .map((x) => (
+            <span key={x.date} className="chip">
+              {new Date(`${x.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+              {x.note && ` · ${x.note}`}
+              {editable && (
+                <button className="link" onClick={() => void save({ ...c, dates: c.dates.filter((y) => y.date !== x.date) })} title="Remove">
+                  ✕
+                </button>
+              )}
+            </span>
+          ))}
+      </div>
+      {msg && <p className="muted">{msg}</p>}
     </div>
   );
 }

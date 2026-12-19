@@ -185,7 +185,7 @@ export function QueuePage({ me }: { me: SessionUser }) {
               <td className="actions">
                 {mayCall && r.visit.status === VISIT_STATUS.waiting && <button onClick={() => status(r.visit.id, VISIT_STATUS.engaged)}>{t('call')}</button>}
                 {(canView(me, SECTION.examination) || canView(me, SECTION.diagnosisRx)) && <button onClick={() => nav(`/visits/${r.visit.id}`)}>{t('caseP')}</button>}
-                {mayCall && r.visit.status === VISIT_STATUS.engaged && <button onClick={() => status(r.visit.id, VISIT_STATUS.completed)}>{t('complete')}</button>}
+                {mayCall && r.visit.status === VISIT_STATUS.engaged && <button onClick={() => (rules.on('RUL-107', true) && rules.on('RUL-108', true) ? nav(`/visits/${r.visit.id}?fu=complete`) : status(r.visit.id, VISIT_STATUS.completed))} title="Opens the follow-up box first (RUL-108)">{t('complete')}</button>}
                 {canEdit(me, SECTION.billing) && <button onClick={() => nav(`/billing/new?patient=${r.patient.id}&visit=${r.visit.id}`)}>{t('bill')}</button>}
                 {canEdit(me, SECTION.queue) && r.visit.status === VISIT_STATUS.waiting && (
                   <button

@@ -54,6 +54,16 @@ describe('app and masters in step', () => {
     expect(words).toEqual(SHORT_FORMS.map((f) => ({ typed: f.typed, meaning: f.meaning })));
   });
 
+  it('tick list topics: every active option of advice, plan / referral and diet sits in exactly one topic', () => {
+    const topics = rowsOf('CORE', 'Tick list topics').map((r) => ({ field: String(r.data['Field code']), codes: String(r.data['Option codes']).split(',').map((x) => x.trim()) }));
+    for (const field of [...new Set(topics.map((t) => t.field))]) {
+      const placed = topics.filter((t) => t.field === field).flatMap((t) => t.codes);
+      const active = pack.options.filter((o) => o.fieldCode === field && o.status === 'Active').map((o) => o.optionCode);
+      expect(new Set(placed).size, `${field} has an option in two topics`).toBe(placed.length);
+      expect([...placed].sort(), field).toEqual([...active].sort());
+    }
+  });
+
   it('pack kinds: CORE "Pack kinds" are the kinds the desk quantity works with', () => {
     const kinds = rowsOf('CORE', 'Pack kinds').map((r) => String(r.data['Kind']));
     expect(kinds).toEqual(PACK_KINDS);

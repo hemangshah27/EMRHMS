@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
-import { SECTION, phoneRule } from '@avc/shared';
+import { SECTION, followUpWords, phoneRule } from '@avc/shared';
 import type { AppContext } from '../app.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, masterItem, masterOption, observation, organisation, patient, visit } from '../db/schema.js';
@@ -113,6 +113,27 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
     return { layouts: u?.layouts ?? {}, allowed: rules.on('RUL-021', true) };
   });
 
+  /**
+   * My display and colours (Z8): theme, ribbons, section colours, bright fonts, day and night. Kept with the
+   * user (under "Z8" in their layouts) so the choice follows them to every PC. The desk tint stays per computer.
+   */
+  app.get('/api/me/display', { preHandler: requireLogin }, async (req) => {
+    const [u] = await ctx.db.select({ layouts: appUser.layouts }).from(appUser).where(eq(appUser.id, req.user!.id));
+    return { display: ((u?.layouts as Record<string, unknown> | null) ?? {})['Z8'] ?? null };
+  });
+
+  app.put('/api/me/display', { preHandler: requireLogin }, async (req) => {
+    const body = (req.body ?? {}) as { display?: unknown };
+    const value = body.display;
+    if (value !== null && (typeof value !== 'object' || Array.isArray(value) || JSON.stringify(value).length > 2000)) throw new HttpError(400, 'Display choice not readable');
+    const [u] = await ctx.db.select({ layouts: appUser.layouts }).from(appUser).where(eq(appUser.id, req.user!.id));
+    const all = { ...((u?.layouts as Record<string, unknown>) ?? {}) };
+    if (value) all['Z8'] = value;
+    else delete all['Z8'];
+    await ctx.db.update(appUser).set({ layouts: all, updatedAt: new Date() }).where(eq(appUser.id, req.user!.id));
+    return { display: value ?? null };
+  });
+
   /** Save (or with layout null, reset to the default) the boxes of one screen for this user. */
   app.put<{ Params: { screen: string } }>('/api/me/layouts/:screen', { preHandler: requireLogin }, async (req) => {
     if (!/^[A-Z]\d{1,2}$/.test(req.params.screen)) throw new HttpError(400, 'Unknown screen');
@@ -131,7 +152,7 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
    * filled from the visit's follow-up (ADV-04) and the letterhead. Staff send it from their own WhatsApp:
    * nothing is sent by the server.
    */
-  app.get<{ Params: { id: string }; Querystring: { visit?: string; kind?: string } }>(
+  app.get<{ Params: { id: string }; Querystring: { visit?: string; kind?: string; step?: string } }>(
     '/api/patients/:id/message',
     { preHandler: requireAny([SECTION.registration, SECTION.queue, SECTION.billing, SECTION.examination, SECTION.diagnosisRx], 'view') },
     async (req) => {
@@ -154,7 +175,18 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           followUp = { code: o.code, label: opt?.label ?? o.code };
         }
       }
-      const due = v && followUp ? followUpDate(v.visitDate, followUp.label) : null;
+      // the follow-up box (RUL-107) gives an exact date, time and note; else the case paper's ADV-04 interval
+      // ?step=n: a later step of an after-surgery schedule (follow-up calendar reminder)
+      const step = Number(req.query.step ?? 0);
+      const planStep = v && step > 0 ? (v.followUpPlan ?? [])[step - 1] : undefined;
+      const due = planStep ? planStep.date : v?.followUpAt ? v.followUpDate : v && followUp ? followUpDate(v.visitDate, followUp.label) : null;
+      const time = !planStep && v?.followUpAt && due ? (v.followUpTime ?? '') : '';
+      const fuNote = !planStep && v?.followUpAt ? (v.followUpNote ?? '') : '';
+      // a rough follow-up (week / month, RUL-116) says "after 15 days (week of 2 Jan 2027)" with MSG-06
+      const pr = planStep ? planStep.precision : v?.followUpAt ? v.followUpPrecision : null;
+      const rough = due && pr && pr !== 'day' ? (pr as 'week' | 'month') : null;
+      const fuLabel = planStep ? planStep.label : v?.followUpCode ? ((await ctx.db.select({ l: masterOption.labelEn }).from(masterOption).where(eq(masterOption.optionCode, v.followUpCode)))[0]?.l ?? null) : null;
+      const when = rough && due ? `${fuLabel ? `after ${fuLabel} ` : ''}(${followUpWords(due, rough).replace(/^in (the )?/, '')})` : '';
       const templates = await ctx.db
         .select({ code: masterItem.code, data: masterItem.data })
         .from(masterItem)
@@ -168,10 +200,16 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           .replace(/\{clinic\}/g, lh?.clinicName || o?.name || '')
           .replace(/\{date\}/g, due ? fmtDay(due) : '')
           .replace(/\{phone\}/g, lh?.phone || 'the clinic')
-          .replace(/\{doctor\}/g, lh?.doctorName || '');
-      // registration check (RUL-004) or follow-up
-      const template = req.query.kind === 'register' ? 'MSG-03' : due ? 'MSG-01' : 'MSG-02';
-      const text = fill(tpl(template)).replace(/\{patientNo\}/g, p.patientNo);
+          .replace(/\{doctor\}/g, lh?.doctorName || '')
+          .replace(/\{time\}/g, time)
+          .replace(/\{note\}/g, fuNote)
+          .replace(/\{visitDate\}/g, v ? fmtDay(v.visitDate) : '')
+          .replace(/\{when\}/g, when);
+      // registration check (RUL-004) or follow-up (MSG-04 with a time)
+      const template = req.query.kind === 'register' ? 'MSG-03' : rough && tpl('MSG-06') ? 'MSG-06' : due && time && tpl('MSG-04') ? 'MSG-04' : due ? 'MSG-01' : 'MSG-02';
+      let text = fill(tpl(template)).replace(/\{patientNo\}/g, p.patientNo).replace(/ {2,}/g, ' ').replace(/ +([.,])/g, '$1').trim();
+      // a note on a template without {note} still reaches the patient
+      if (fuNote && template !== 'MSG-03' && !tpl(template).includes('{note}')) text += `\n${fuNote}`;
       const rules = await ruleValues(ctx.db);
       const cc = rules.num('RUL-003', 91);
       // each number with its own country (RUL-087); a landline (WhatsApp No) is skipped for the other number
@@ -187,7 +225,7 @@ export function keyRoutes(app: FastifyInstance, ctx: AppContext) {
           return r.dial === String(cc) ? waNumber(num, cc) : `${r.dial}${num}`.replace(/\D/g, '');
         })
         .find(Boolean);
-      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: wa ?? null, visitId: v?.id ?? null, followUp, dueDate: due, template, text };
+      return { patient: { id: p.id, name: p.name, mobile: p.mobile }, waNumber: wa ?? null, visitId: v?.id ?? null, followUp, dueDate: due, time: time || null, template, text };
     },
   );
 }

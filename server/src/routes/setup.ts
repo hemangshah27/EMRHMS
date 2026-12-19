@@ -35,7 +35,7 @@ export function setupRoutes(app: FastifyInstance, ctx: AppContext) {
       if (exists?.done) throw new HttpError(409, 'Setup is already done');
 
       const [org] = await tx.insert(organisation).values({ code: body.organisationCode, name: body.organisationName }).returning();
-      const [br] = await tx.insert(branch).values({ organisationId: org!.id, name: body.branchName }).returning();
+      const [br] = await tx.insert(branch).values({ organisationId: org!.id, name: body.branchName, code: 'MAIN' }).returning();
       const [admin] = await tx
         .insert(appUser)
         .values({
@@ -44,6 +44,7 @@ export function setupRoutes(app: FastifyInstance, ctx: AppContext) {
           username: body.admin.username,
           displayName: body.admin.displayName,
           passwordHash,
+          allBranches: true,
         })
         .returning();
       await tx.insert(userGrant).values(ACCESS_SECTIONS.map((s) => ({ userId: admin!.id, section: s.code, canView: true, canEdit: true })));

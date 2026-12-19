@@ -34,6 +34,8 @@ export const PatientInput = z
     /** Country of each number (CORE "Country codes" CCD-xx, RUL-087); empty = the clinic's default country. */
     mobileCc: code.optional().nullable(),
     altMobileCc: code.optional().nullable(),
+    /** For the visit papers by email (follow-up box). */
+    email: z.union([z.literal(''), z.string().trim().email('Check the email address').max(200)]).optional().nullable(),
     address: optText(500),
     city: optText(100),
     bloodGroup: z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']).optional().nullable(),
@@ -126,6 +128,8 @@ export const AppointmentRequest = z
     minutes: z.number().int().min(5).max(240).default(10),
     reason: code.optional().nullable(),
     note: optText(500),
+    /** Book even though it is outside the doctor's sitting or over their most patients (RUL-133 asks once). */
+    outside: z.boolean().optional(),
   })
   .refine((a) => a.patientId || a.name, { message: 'Pick a patient or type a name', path: ['name'] });
 
