@@ -23,6 +23,8 @@ export const organisation = pgTable('organisation', {
   /** Short code used in patient IDs, e.g. AVC in AVC-26-000123. */
   code: text('code').notNull().unique(),
   name: text('name').notNull(),
+  /** Formal details, specialties offered and branch mode (Z1 step 1): see OrganisationRequest in shared/src/schedule.ts. */
+  details: jsonb('details').$type<Record<string, unknown>>(),
   createdAt: createdAt(),
 });
 
@@ -32,6 +34,13 @@ export const branch = pgTable('branch', {
     .notNull()
     .references(() => organisation.id),
   name: text('name').notNull(),
+  /** Short branch code (Z1 step 2), e.g. MUN; the first branch is MAIN until changed. */
+  code: text('code'),
+  /** Address, phone, email (Z1 step 2). */
+  details: jsonb('details').$type<Record<string, unknown>>(),
+  /** false = the main branch's timings; true = its own (Z1 step 6). */
+  ownTimings: boolean('own_timings').notNull().default(false),
+  active: boolean('active').notNull().default(true),
   createdAt: createdAt(),
 });
 
@@ -59,6 +68,10 @@ export const appUser = pgTable('app_user', {
   /** PIN to approve a discount above the limit (RUL-083), hashed like a password; only users with Settings edit access. */
   approvePinHash: text('approve_pin_hash'),
   active: boolean('active').notNull().default(true),
+  /** false = a person listed without a login (e.g. a visiting doctor who never signs in); Z1 doctors and staff. */
+  loginEnabled: boolean('login_enabled').notNull().default(true),
+  /** true = sees every branch and may switch between them (the owner); false = only their own branch (RUL-131). */
+  allBranches: boolean('all_branches').notNull().default(false),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   lastLoginAt: timestamp('last_login_at', { withTimezone: true }),
@@ -91,6 +104,8 @@ export const session = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     workstation: text('workstation'),
     ip: text('ip'),
+    /** Branch picked by an all-branches user for this session (null = their own branch). */
+    branchId: uuid('branch_id'),
   },
   (t) => [index('session_user_idx').on(t.userId)],
 );
@@ -983,4 +998,89 @@ export const visitSend = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('visit_send_visit_idx').on(t.visitId)],
+/* ------------------------------------------------------------------ organisation setup (Z1, Dec 2026) */
+
+/**
+ * Doctor details (Z1 step 4): one row per doctor, keyed by their user row. A doctor without a login is a user row
+ * with login_enabled false, so appointments, visits and prints point at one id either way.
+ */
+export const doctorProfile = pgTable('doctor_profile', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => appUser.id, { onDelete: 'cascade' }),
+  organisationId: uuid('organisation_id').notNull(),
+  title: text('title'),
+  qualification: text('qualification'),
+  registrationNo: text('registration_no'),
+  council: text('council'),
+  /** Module code of the doctor's own specialty (OPH, OPT, AYU, PAE; CORE = general): sets their defaults. */
+  specialty: text('specialty').notNull().default('CORE'),
+  departmentId: uuid('department_id'),
+  /** CORE "Form lists" DRK: full-time, part-time, visiting, on call, by appointment */
+  kind: text('kind').notNull().default('DRK-01'),
+  branchIds: jsonb('branch_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  phone: text('phone'),
+  email: text('email'),
+  feePaise: integer('fee_paise'),
+  followUpFeePaise: integer('follow_up_fee_paise'),
+  slotMinutes: integer('slot_minutes'),
+  maxPerDay: integer('max_per_day'),
+  signatureLine: text('signature_line'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Staff details (Z1 step 5), keyed by their user row like doctors. */
+export const staffProfile = pgTable('staff_profile', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => appUser.id, { onDelete: 'cascade' }),
+  organisationId: uuid('organisation_id').notNull(),
+  /** CORE "Form lists" STD */
+  designation: text('designation').notNull(),
+  departmentId: uuid('department_id'),
+  phone: text('phone'),
+  email: text('email'),
+  joinedOn: text('joined_on'),
+  createdAt: createdAt(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Departments (Z1 step 3): each runs one specialty in some branches. */
+export const department = pgTable('department', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  specialty: text('specialty').notNull().default('CORE'),
+  branchIds: jsonb('branch_ids').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+});
+
+/** Timings (Z1 step 6): branch hours (doctor_id null) and doctor sittings; see shared/src/schedule.ts. */
+export const sitting = pgTable(
+  'sitting',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    branchId: uuid('branch_id'),
+    doctorId: uuid('doctor_id').references(() => appUser.id, { onDelete: 'cascade' }),
+    pattern: text('pattern').notNull(),
+    weekdays: jsonb('weekdays').$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+    weeks: jsonb('weeks').$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+    monthDays: jsonb('month_days').$type<number[]>().notNull().default(sql`'[]'::jsonb`),
+    dates: jsonb('dates').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    fromTime: text('from_time').notNull(),
+    toTime: text('to_time').notNull(),
+    session: text('session'),
+    slotMinutes: integer('slot_minutes'),
+    maxPatients: integer('max_patients'),
+    validFrom: text('valid_from'),
+    validTo: text('valid_to'),
+    note: text('note'),
+    rowNo: integer('row_no').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index('sitting_doctor_idx').on(t.doctorId), index('sitting_branch_idx').on(t.branchId)],
 );

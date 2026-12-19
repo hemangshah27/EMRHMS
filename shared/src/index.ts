@@ -15,3 +15,4 @@ export * from './mobile.js';
 export * from './medicines.js';
 export * from './dispense.js';
 export * from './followup.js';
+export * from './schedule.js';

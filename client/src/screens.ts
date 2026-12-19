@@ -19,6 +19,7 @@ const SCREENS: [RegExp, Screen][] = [
   [/^\/print\//, { code: 'P1', name: 'Prints' }],
   [/^\/reports/, { code: 'G2', name: 'Reports' }],
   [/^\/settings/, { code: 'Z2', name: 'Settings' }],
+  [/^\/organisation/, { code: 'Z1', name: 'Organisation setup' }],
   [/^\/masters/, { code: 'Z3', name: 'Masters' }],
   [/^\/users/, { code: 'Z4', name: 'Users and access' }],
   [/^\/activity/, { code: 'Z5', name: 'Activity log' }],

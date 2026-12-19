@@ -31,7 +31,16 @@ export type CoreLists = {
   /** CORE "Payer details" boxes (RUL-089) and their pick lists by list code (INS, TPA, GVS, PHR). */
   payerFields: PayerField[];
   payerLists: Record<string, FormOpt[]>;
-  doctors: { id: string; name: string }[];
+  doctors: { id: string; name: string; kind: string | null; specialty: string | null; departmentId: string | null }[];
+  /** Organisation setup (Z1): CORE "Form lists" DRK, STD, DTL, MCL, SSN, SCP, BRM, CDP. */
+  doctorKinds: FormOpt[];
+  designations: FormOpt[];
+  titles: FormOpt[];
+  councils: FormOpt[];
+  sessions: FormOpt[];
+  sittingPatterns: FormOpt[];
+  branchModes: FormOpt[];
+  departmentStarters: FormOpt[];
 };
 
 export function useCoreLists() {
