@@ -5,7 +5,7 @@
  * visit list, the points for the trend table and graphs, and the treatment timeline.
  */
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
-import { DX_RULE_OUT, FOLLOW_UP_DAYS, ageOn, latestFlags, visitPoints, VISIT_STATUS, type EyeSide, type Flag, type VisitPoints } from '@avc/shared';
+import { DX_RULE_OUT, FOLLOW_UP_DAYS, followUpWindow, followUpWords, ageOn, latestFlags, visitPoints, VISIT_STATUS, type EyeSide, type Flag, type VisitPoints } from '@avc/shared';
 import { HttpError } from '../http.js';
 import type { DbOrTx } from '../db/index.js';
 import { appUser, bill, headerNote, observation, patient, visit } from '../db/schema.js';
@@ -143,7 +143,14 @@ export async function patientHistory(db: DbOrTx, patientId: string, orgId: strin
     const ordered = f.workupTicks.filter((t) => /-I\d+$/.test(t.item)).map((t) => items.get(t.item) ?? t.item);
     if (ordered.length) pending.push(`Tests ordered ${last.v.visitDate}: ${[...new Set(ordered)].join(', ')}`);
     const fu = f.followUp ? FOLLOW_UP_DAYS[f.followUp] : undefined;
-    if (fu) {
+    // the follow-up box (RUL-107) gives an exact date (and time): it wins over the ADV-04 interval
+    const box = last.v.followUpDate;
+    if (box) {
+      const t = last.v.followUpTime;
+      const pr = (last.v.followUpPrecision ?? 'day') as 'day' | 'week' | 'month';
+      const end = followUpWindow(box, pr)[1];
+      pending.push(`Follow-up ${pr === 'day' ? `on ${box}${t ? ` at ${t}` : ''}` : followUpWords(box, pr)}${!asOf && end < opts.today ? ' (overdue)' : ''}`);
+    } else if (fu) {
       const due = new Date(Date.parse(last.v.visitDate) + fu * 86400000).toISOString().slice(0, 10);
       pending.push(`Follow-up ${lab(f.followUp)} from ${last.v.visitDate}: due ${due}${!asOf && due < opts.today ? ' (overdue)' : ''}`);
     }

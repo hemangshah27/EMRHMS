@@ -780,3 +780,41 @@ table.med-table .pack-box select { max-width: none; }
 .chosen-line { margin: 0.2rem 0 0.35rem; padding: 0.25rem 0.5rem; background: #eef6fa; border-radius: 5px; }
 .chip-topics { display: flex; flex-direction: column; gap: 0.35rem; }
 .chip-topic-title { font-size: 0.78rem; font-weight: 600; color: #0b6e99; text-transform: uppercase; letter-spacing: 0.02em; margin: 0.15rem 0 0.1rem; }
+
+/* follow-up box (RUL-107..115) */
+.fu-chip { border-radius: 999px; padding: 0.2rem 0.7rem; }
+.fu-chip.set { background: #e6f4ea; border-color: #8cc59a; color: #1d5c2e; }
+.fu-chip.unset { background: #fdecea; border-color: #e3a19a; color: #9b2c22; }
+.cmd.fu-box { width: min(820px, 96vw); max-height: 86vh; padding: 0.8rem 1rem; }
+.fu-box h3 { margin: 0.2rem 0 0.5rem; }
+.fu-quick { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.6rem; }
+.fu-quick .chip.on { background: #1f6f9f; color: #fff; border-color: #1f6f9f; }
+.fu-when { gap: 0.8rem; align-items: flex-end; margin-bottom: 0.5rem; }
+.fu-box label.block { display: block; margin-bottom: 0.5rem; }
+.fu-box label.block textarea { width: 100%; }
+.fu-send { margin-top: 0.7rem; border: 1px solid #d6dde3; border-radius: 8px; padding: 0.4rem 0.7rem 0.6rem; }
+.fu-ticks { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin-bottom: 0.5rem; }
+.fu-email { min-width: 16rem; }
+.fu-sent { margin-top: 0.6rem; }
+.fu-block { max-width: 640px; margin: 3rem auto; }
+a.button { display: inline-block; padding: 0.35rem 0.8rem; border: 1px solid #b8c4cc; border-radius: 6px; background: #fff; color: inherit; text-decoration: none; }
+a.button.primary { background: #1f6f9f; border-color: #1f6f9f; color: #fff; }
+a.button.small { padding: 0.15rem 0.5rem; font-size: 0.85em; }
+.tag.fu-came { background: #e6f4ea; color: #1d5c2e; }
+.tag.fu-booked { background: #e3f1f8; color: #1f5f86; }
+.tag.fu-missed { background: #fdecea; color: #9b2c22; }
+.tag.fu-due { background: #fff6dd; color: #7a5a00; }
+.fu-hint { background: #fff6dd; border-radius: 6px; padding: 0.3rem 0.5rem; margin: 0 0 0.5rem; }
+.fu-sched { gap: 0.4rem 0.6rem; align-items: center; margin-bottom: 0.5rem; }
+.fu-sched .chip.opt { border-style: dashed; }
+.fu-quick { align-items: center; }
+.fu-preview { margin: 0.2rem 0 0.6rem; }
+.seg { display: inline-flex; }
+.seg button { border-radius: 0; margin: 0; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; }
+.seg button.on { background: #1f6f9f; color: #fff; border-color: #1f6f9f; }
+.fu-box label.tick, .fu-box .fu-when label, .fu-box .fu-sched label, .fu-cal label { flex-direction: row; align-items: center; gap: 0.35rem; }
+.fu-box .fu-ticks label.tick { white-space: nowrap; }
+.fu-box .fu-when { align-items: center; }
+.fu-box .fu-when input[type=date], .fu-box .fu-when select, .fu-box .fu-sched select { width: auto; }

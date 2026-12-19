@@ -29,6 +29,7 @@ export type Patient = {
   altMobile: string | null;
   mobileCc?: string | null;
   altMobileCc?: string | null;
+  email?: string | null;
   payerDetails?: Record<string, string> | null;
   address: string | null;
   city: string | null;
@@ -124,6 +125,7 @@ type Form = {
   altMobile: string;
   mobileCc: string;
   altMobileCc: string;
+  email: string;
   payerDetails: Record<string, string>;
   address: string;
   city: string;
@@ -149,6 +151,7 @@ function toForm(p?: Patient): Form {
     altMobile: p?.altMobile ?? '',
     mobileCc: p?.mobileCc ?? '',
     altMobileCc: p?.altMobileCc ?? '',
+    email: p?.email ?? '',
     payerDetails: p?.payerDetails ?? {},
     address: p?.address ?? '',
     city: p?.city ?? '',
@@ -176,6 +179,7 @@ function toInput(f: Form) {
     altMobile: n(f.altMobile),
     mobileCc: n(f.mobileCc),
     altMobileCc: n(f.altMobileCc),
+    email: f.email.trim(),
     payerDetails: f.payerType && f.payerType !== 'PAY-01' ? f.payerDetails : null,
     address: n(f.address),
     city: n(f.city),
@@ -373,6 +377,10 @@ function PatientFields({ f, set, compact, setOcc, patch, afterMobile }: { f: For
       </label>
       <MobileBox label={t('mobile')} value={f.mobile} onChange={set('mobile')} cc={f.mobileCc} onCc={(cc) => patch?.({ mobileCc: cc })} required={rules.on('RUL-001')} />
       <MobileBox label="Other mobile / phone" value={f.altMobile} onChange={set('altMobile')} cc={f.altMobileCc} onCc={(cc) => patch?.({ altMobileCc: cc })} />
+      <label>
+        Email
+        <input type="email" value={f.email} onChange={set('email')} placeholder="for visit papers" />
+      </label>
       {afterMobile && <div className="span4">{afterMobile}</div>}
       <label className="span2">
         {t('city')}

@@ -28,19 +28,36 @@ export function PageSize({ size }: { size: 'A4' | 'A5' }) {
 export function AutoPrint({ ready, log, auto = true, tools }: { ready: boolean; log?: { visitId: string; what: string; lang: string }; auto?: boolean; tools?: ReactNode }) {
   // ?embed=1 shows the page inside the side-by-side history view without printing
   const embed = new URLSearchParams(window.location.search).has('embed');
+  // ?pdf=<key>: the follow-up box makes the visit PDF; the page draws itself as a picture and hands it back
+  const pdf = new URLSearchParams(window.location.search).get('pdf');
   useEffect(() => {
-    if (!ready || embed || !auto) return;
+    if (!ready || !pdf) return;
+    const t = setTimeout(async () => {
+      const el = (document.querySelector('.paper') as HTMLElement | null) ?? document.body;
+      try {
+        const { toJpeg } = await import('html-to-image');
+        const url = await toJpeg(el, { quality: 0.85, pixelRatio: 2, backgroundColor: '#ffffff', width: el.scrollWidth, height: el.scrollHeight, filter: (n) => !(n instanceof HTMLElement && n.classList.contains('print-tools')) });
+        window.parent.postMessage({ type: 'avc-pdf-page', key: pdf, url, w: el.scrollWidth, h: el.scrollHeight }, window.location.origin);
+      } catch (e) {
+        window.parent.postMessage({ type: 'avc-pdf-page', key: pdf, error: e instanceof Error ? e.message : 'Could not draw the page' }, window.location.origin);
+      }
+    }, 600);
+    return () => clearTimeout(t);
+  }, [ready, pdf]);
+  useEffect(() => {
+    if (!ready || embed || pdf || !auto) return;
     const t = setTimeout(() => window.print(), 400);
     return () => clearTimeout(t);
-  }, [ready, embed, auto]);
+  }, [ready, embed, pdf, auto]);
   // each print is recorded, so the visit screen can mark it as printed
   useEffect(() => {
-    if (!log || embed) return;
+    if (!log || embed || pdf) return;
     const after = () => logPrint(log.visitId, log.what, log.lang);
     window.addEventListener('afterprint', after);
     return () => window.removeEventListener('afterprint', after);
-  }, [log?.visitId, log?.what, log?.lang, embed]);
+  }, [log?.visitId, log?.what, log?.lang, embed, pdf]);
   if (embed) return <style>{'body { zoom: 0.75; } .print-tools { display: none; }'}</style>;
+  if (pdf) return <style>{'.print-tools { display: none; } .paper { margin: 0 !important; }'}</style>;
   return (
     <div className="print-tools">
       {tools}
@@ -98,6 +115,25 @@ export function PatientLine({ p, extra }: { p: Patient; extra?: string }) {
       {p.mobile && <span>Mob {p.mobile}</span>}
       {extra && <span>{extra}</span>}
     </div>
+  );
+}
+
+/** The follow-up from the follow-up box (RUL-107), on the case paper and prescriptions. */
+export function FollowUpPrint({ visitId }: { visitId: string }) {
+  const q = useQuery({
+    queryKey: ['follow-up', visitId],
+    queryFn: () => api<{ followUp: { code: string | null; date: string | null; time: string | null; note: string | null; precision: 'day' | 'week' | 'month'; words: string | null; plan: { label: string; date: string; precision: 'day' | 'week' | 'month'; optional: boolean }[] } | null; options: { code: string; label: string }[] }>(`/api/visits/${visitId}/follow-up`),
+  });
+  const f = q.data?.followUp;
+  if (!f) return null;
+  const label = q.data!.options.find((o) => o.code === f.code)?.label;
+  const when = f.date ? `${label && f.precision !== 'day' ? `after ${label}, ` : ''}${f.words}${f.time ? ` at ${f.time}` : ''}` : label;
+  return (
+    <section className="psec pfollow">
+      <b>Next visit:</b> {when}
+      {f.plan.length > 0 && <> · then {f.plan.map((x) => `${x.label}${x.optional ? ' (if required)' : ''}`).join(', ')}</>}
+      {f.note && <div>{f.note}</div>}
+    </section>
   );
 }
 
@@ -303,6 +339,7 @@ export function PrintVisitPage() {
           </div>
         );
       })}
+      <FollowUpPrint visitId={visit.id} />
       <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );
@@ -361,6 +398,7 @@ export function PrintRxPage() {
           const obs = observations.filter((o) => o.section === s.key);
           return obs.length ? <SectionPrint key={s.key} layout={s} obs={obs} fieldNames={fieldNames} label={label} lang={lang} words={words} /> : null;
         })}
+      <FollowUpPrint visitId={visit.id} />
       <Footer lh={lh.data?.letterhead} sign signWord={printHeading('Signature', lang, words)} />
     </div>
   );
@@ -375,8 +413,24 @@ export function PrintBillPage() {
   const d = useQuery({ queryKey: ['bill', id], queryFn: () => api<BillDetail>(`/api/bills/${id}`) });
   const label = useLabels([...(d.data?.payments.map((p) => p.method) ?? []), d.data?.bill.status]);
   if (core.data) seedLabels([...core.data.paymentMethods, ...core.data.billStatuses]);
-  const ready = Boolean(lh.data && d.data);
+  const fu = useQuery({ queryKey: ['bill-fu', id], queryFn: () => api<{ ok: boolean; visitId: string | null; reason?: string | null }>(`/api/bills/${id}/follow-up-check`) });
+  const ready = Boolean(lh.data && d.data && fu.data);
   if (!ready) return <div className="muted">…</div>;
+  if (!fu.data!.ok)
+    return (
+      <div className="card fu-block">
+        <h3>The bill waits for the follow-up</h3>
+        <p>{fu.data!.reason}</p>
+        <p className="muted">A bill (paid in part or in full) prints once its visit has a follow-up: a date, or None / SOS. Settings &gt; Rules RUL-114.</p>
+        <div className="row">
+          <a className="button primary" href={`/visits/${fu.data!.visitId}?fu=1`}>
+            Fix the follow-up (F9)
+          </a>
+          <button onClick={() => void fu.refetch()}>Check again</button>
+          <button onClick={() => window.close()}>Close</button>
+        </div>
+      </div>
+    );
   const { bill, items, payments, patient } = d.data!;
   const rs = (p: number) => `₹ ${paiseToRupees(p)}`;
   return (

@@ -20,7 +20,8 @@ export type KeyAction =
   | 'message'
   | 'print'
   | 'home'
-  | 'switch-user';
+  | 'switch-user'
+  | 'follow-up';
 
 /** Short names for the hint line (the full wording is in the masters). */
 export const SHORT: Record<string, string> = {
@@ -36,6 +37,7 @@ export const SHORT: Record<string, string> = {
   print: 'Print',
   home: 'Home',
   'switch-user': 'Switch user',
+  'follow-up': 'Follow-up',
 };
 
 export const F_KEYS = ['F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'];
@@ -116,21 +118,21 @@ export function useNote() {
 }
 
 // ---------------------------------------------------------------- follow-up message on WhatsApp
-type Msg = { patient: { name: string; mobile: string | null }; waNumber: string | null; text: string; dueDate: string | null };
+type Msg = { patient: { name: string; mobile: string | null }; waNumber: string | null; text: string; dueDate: string | null; time?: string | null };
 
 /**
  * Open the patient's WhatsApp chat with the follow-up message typed in (CORE "Message templates").
  * Staff press Send in WhatsApp; the software sends nothing by itself. Needs WhatsApp on this PC or phone
  * (it uses the internet, not the clinic server). The text is also copied, to paste anywhere.
  */
-export async function openFollowUpMessage(patientId: string, visitId?: string | null) {
-  const m = await api<Msg>(`/api/patients/${patientId}/message${visitId ? `?visit=${visitId}` : ''}`);
+export async function openFollowUpMessage(patientId: string, visitId?: string | null, step = 0) {
+  const m = await api<Msg>(`/api/patients/${patientId}/message${visitId ? `?visit=${visitId}${step ? `&step=${step}` : ''}` : ''}`);
   void navigator.clipboard?.writeText(m.text).catch(() => {});
   if (!m.waNumber) {
     say(`${m.patient.name} has no mobile number. The message is copied: paste it where you need it.`);
     return m;
   }
   window.open(`https://wa.me/${m.waNumber}?text=${encodeURIComponent(m.text)}`, '_blank', 'noopener');
-  say(`WhatsApp opened for ${m.patient.name}${m.dueDate ? ` (follow-up ${m.dueDate})` : ''}. Press Send in WhatsApp.`);
+  say(`WhatsApp opened for ${m.patient.name}${m.dueDate ? ` (follow-up ${m.dueDate}${m.time ? ` ${m.time}` : ''})` : ''}. Press Send in WhatsApp.`);
   return m;
 }

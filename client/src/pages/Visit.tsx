@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { EYES, EYE_SECTIONS, SECTION, VISIT_STATUS, ageOn, isRepeat, type FieldUse, type RepeatGroup, type SectionLayout, type SessionUser } from '@avc/shared';
 import { useAssist, useHistory, useIcd10, useWorkupLists } from '../clinical/hooks';
 import { AssistPanel } from '../clinical/AssistPanel';
@@ -34,6 +34,7 @@ import { VisitArea } from '../clinical/Timeline';
 import { CaseToolsContext, DraftBar, LockBar, LockContext, SectionToolbar, entriesToObs, offerUndo, useCaseToolsBus, useDraft, type LoadMode, type ToolEntry } from '../clinical/SectionTools';
 import { useKeyAction, useSelectPatient } from '../keys';
 import { MedicineEditor } from '../clinical/Medicines';
+import { FollowUpBox, FollowUpChip, useFollowUp } from '../clinical/FollowUp';
 import type { RxProblem } from '@avc/shared';
 
 /** Option groups and vital ranges from the masters, for every field on the case paper. */
@@ -112,6 +113,18 @@ export function VisitPage({ me }: { me: SessionUser }) {
   const [lockReason, setLockReason] = useState<string | null>(null);
   const lock = { locked: !!d.data?.locked, lockHours: d.data?.lockHours ?? 0, reason: lockReason, setReason: setLockReason };
   useKeyAction('print', () => void window.open(`/print/visit/${id}`, '_blank'), !!d.data);
+  // follow-up box (RUL-107): F9 (FNK-13), the Follow-up button, Complete (RUL-108), or ?fu=1 from another screen
+  const fu = useFollowUp(id);
+  const [fuOpen, setFuOpen] = useState<null | 'edit' | 'complete'>(null);
+  const [sp, setSp] = useSearchParams();
+  useEffect(() => {
+    const q = sp.get('fu');
+    if (!q || !fu.data) return;
+    if (fu.data.rules.box) setFuOpen(q === 'complete' ? 'complete' : 'edit');
+    sp.delete('fu');
+    setSp(sp, { replace: true });
+  }, [sp, fu.data]);
+  useKeyAction('follow-up', () => (fu.data?.rules.box ? setFuOpen('edit') : setMsg('The follow-up box is switched off (Settings > Rules RUL-107)')), !!fu.data);
 
   if (!d.data || !lists.data) return <div className="muted">…</div>;
   const { visit, patient } = d.data;
@@ -204,7 +217,10 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </div>
           <div className="row wrap">
             {mayMove && visit.status === VISIT_STATUS.waiting && <button onClick={() => status(VISIT_STATUS.engaged)}>{t('call')}</button>}
-            {mayMove && visit.status === VISIT_STATUS.engaged && <button onClick={() => status(VISIT_STATUS.completed)}>{t('complete')}</button>}
+            {mayMove && visit.status === VISIT_STATUS.engaged && (
+              <button onClick={() => (fu.data?.rules.box && fu.data.rules.onComplete ? setFuOpen('complete') : void status(VISIT_STATUS.completed))}>{t('complete')}</button>
+            )}
+            <FollowUpChip info={fu.data} onOpen={() => setFuOpen('edit')} />
             <button onClick={() => window.open(`/print/visit/${visit.id}`, '_blank')}>
               {t('print')} {t('caseP')}
             </button>
@@ -231,6 +247,20 @@ export function VisitPage({ me }: { me: SessionUser }) {
           </div>
         </div>
         {msg && <p className="error">{msg}</p>}
+        {fuOpen && fu.data && (
+          <FollowUpBox
+            info={fu.data}
+            eyeClinic={!!eyeClinic}
+            closing={fuOpen === 'complete'}
+            onClose={() => setFuOpen(null)}
+            onSaved={(close) => {
+              if (close) {
+                setFuOpen(null);
+                if (fuOpen === 'complete') void status(VISIT_STATUS.completed);
+              }
+            }}
+          />
+        )}
         <LockBar />
         <div className="head-lines">
         <AlertBanner allergies={patient.allergies} riskNote={patient.riskNote} compact />

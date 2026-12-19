@@ -321,6 +321,8 @@ export const patient = pgTable(
     /** Country of each number (CORE "Country codes" CCD-xx); null = the clinic's default country (RUL-003). */
     mobileCc: text('mobile_cc'),
     altMobileCc: text('alt_mobile_cc'),
+    /** For the visit PDF by email (follow-up box). */
+    email: text('email'),
     address: text('address'),
     city: text('city'),
     bloodGroup: text('blood_group'),
@@ -421,6 +423,21 @@ export const visit = pgTable(
     calledAt: timestamp('called_at', { withTimezone: true }),
     completedAt: timestamp('completed_at', { withTimezone: true }),
     cancelReason: text('cancel_reason'),
+    /** Next visit (follow-up box, Dec 2026): yyyy-mm-dd, HH:MM, the ADV-04 interval picked, a note. */
+    followUpDate: text('follow_up_date'),
+    followUpTime: text('follow_up_time'),
+    followUpCode: text('follow_up_code'),
+    followUpNote: text('follow_up_note'),
+    followUpBy: uuid('follow_up_by'),
+    followUpAt: timestamp('follow_up_at', { withTimezone: true }),
+    followUpAppointmentId: uuid('follow_up_appointment_id'),
+    /** day = exact date; week / month = rough ("after 15 days", "after 1 month"), on that week or month of the calendar */
+    followUpPrecision: text('follow_up_precision'),
+    /** e.g. "2:6" = 2nd Saturday of the month */
+    followUpPattern: text('follow_up_pattern'),
+    /** CORE "Follow-up schedules" FUS code, and its later steps */
+    followUpSchedule: text('follow_up_schedule'),
+    followUpPlan: jsonb('follow_up_plan').$type<{ code: string; label: string; date: string; precision: 'day' | 'week' | 'month'; optional: boolean }[]>(),
   },
   (t) => [index('visit_date_idx').on(t.branchId, t.visitDate), index('visit_patient_idx').on(t.patientId)],
 );
@@ -943,4 +960,27 @@ export const medicineDispense = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('medicine_dispense_visit_idx').on(t.visitId), index('medicine_dispense_med_idx').on(t.medCode, t.status)],
+);
+
+/** What was sent to the patient after a visit (follow-up box): WhatsApp or email, which sections, how. */
+export const visitSend = pgTable(
+  'visit_send',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    visitId: uuid('visit_id')
+      .notNull()
+      .references(() => visit.id),
+    /** whatsapp | email */
+    channel: text('channel').notNull(),
+    sentTo: text('sent_to'),
+    /** comma-separated SND codes */
+    sections: text('sections'),
+    /** server (clinic mail account) | manual (staff sent it from WhatsApp / their mail app) | failed */
+    how: text('how').notNull(),
+    error: text('error'),
+    sentBy: uuid('sent_by'),
+    sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('visit_send_visit_idx').on(t.visitId)],
 );

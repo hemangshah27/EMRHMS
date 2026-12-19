@@ -9,6 +9,7 @@ import { canEdit } from '../App';
 import { t } from '../i18n';
 import { labelOf, seedLabels, useCoreLists, useRules } from '../lists';
 import { PatientFinder } from '../clinical/PatientFinder';
+import { openFollowUpMessage } from '../keys';
 
 type Row = {
   appointment: { id: string; patientId: string | null; name: string | null; mobile: string | null; startAt: string; minutes: number; status: string; reason: string | null; note: string | null; visitId: string | null };
@@ -193,6 +194,135 @@ export function AppointmentsPage({ me }: { me: SessionUser }) {
           </label>
           <button className="primary">{t('book')}</button>
         </form>
+      )}
+      <FollowUpCalendar />
+    </div>
+  );
+}
+
+type FuItem = {
+  key: string;
+  visitId: string;
+  visitDate: string;
+  step: number;
+  stepLabel: string | null;
+  optional: boolean;
+  date: string;
+  precision: 'day' | 'week' | 'month';
+  words: string;
+  time: string | null;
+  note: string | null;
+  state: 'came' | 'booked' | 'missed' | 'due';
+  reminded: boolean;
+  patient: { id: string; name: string; patientNo: string; mobile: string | null; email: string | null };
+};
+const FU_STATE: Record<FuItem['state'], string> = { came: 'Came', booked: 'Booked', missed: 'Missed', due: 'Due' };
+
+/**
+ * Follow-up calendar (RUL-115): every follow-up fixed in the follow-up box, by month, years ahead too, with the
+ * contact and a WhatsApp / email button. Came = a visit on or after 7 days before the date.
+ */
+export function FollowUpCalendar() {
+  const rules = useRules();
+  const nav = useNavigate();
+  const [month, setMonth] = useState(localDate().slice(0, 7));
+  const [list, setList] = useState<'month' | 'remind' | 'missed'>('month');
+  const on = rules.on('RUL-115', true);
+  const q = useQuery({ queryKey: ['follow-ups', list, month], enabled: on, queryFn: () => api<{ month: string; remindDays: number; items: FuItem[] }>(`/api/follow-ups?list=${list}&month=${month}`) });
+  if (!on) return null;
+  const shift = (n: number) => {
+    const [y, m] = month.split('-').map(Number);
+    const d = new Date(y!, m! - 1 + n, 1);
+    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+  const items = q.data?.items ?? [];
+  const count = (st: FuItem['state']) => items.filter((i) => i.state === st).length;
+  const title = new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  return (
+    <div className="card fu-cal">
+      <div className="row between wrap">
+        <h3>Follow-ups · {list === 'month' ? title : list === 'remind' ? `remind now (next ${q.data?.remindDays ?? 2} days)` : 'missed (last 60 days)'}</h3>
+        <span className="seg">
+          <button className={list === 'month' ? 'on' : ''} onClick={() => setList('month')}>Month</button>
+          <button className={list === 'remind' ? 'on' : ''} onClick={() => setList('remind')} title="Due in the next days (Settings > Rules RUL-118): send a WhatsApp reminder">Remind</button>
+          <button className={list === 'missed' ? 'on' : ''} onClick={() => setList('missed')}>Missed</button>
+        </span>
+        {list === 'month' && <div className="row">
+          <button onClick={() => shift(-1)} title="Month before">◀</button>
+          <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} />
+          <button onClick={() => shift(1)} title="Next month">▶</button>
+          <button onClick={() => shift(12)} title="Same month next year">+1 year</button>
+        </div>}
+      </div>
+      <p className="muted small">
+        {items.length} follow-ups · {count('due')} due · {count('booked')} booked · {count('came')} came · {count('missed')} missed
+      </p>
+      {items.length > 0 && (
+        <table className="data small">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Patient</th>
+              <th>Mobile / email</th>
+              <th>Note</th>
+              <th>From visit</th>
+              <th>State</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.key}>
+                <td>
+                  {i.precision === 'day' ? new Date(`${i.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) : <span className="tag">{i.words.replace(/^in (the )?/, '')}</span>}
+                  {i.time && ` ${i.time}`}
+                  {i.stepLabel && <div className="muted small">after-surgery step: {i.stepLabel}{i.optional ? ' (if required)' : ''}</div>}
+                </td>
+                <td>
+                  <a href={`/patients/${i.patient.id}`} onClick={(e) => (e.preventDefault(), nav(`/patients/${i.patient.id}`))}>
+                    {i.patient.name}
+                  </a>{' '}
+                  <span className="code">{i.patient.patientNo}</span>
+                </td>
+                <td>
+                  {i.patient.mobile ?? '—'}
+                  {i.patient.email && <> · {i.patient.email}</>}
+                </td>
+                <td>{i.note}</td>
+                <td>
+                  <a href={`/visits/${i.visitId}`} onClick={(e) => (e.preventDefault(), nav(`/visits/${i.visitId}`))}>
+                    {i.visitDate}
+                  </a>
+                </td>
+                <td>
+                  <span className={`tag fu-${i.state}`}>{FU_STATE[i.state]}</span>
+                  {i.reminded && <span className="muted small"> · reminded</span>}
+                </td>
+                <td className="row">
+                  {i.patient.mobile && (
+                    <button
+                      className="small"
+                      onClick={() => void openFollowUpMessage(i.patient.id, i.visitId, i.step).then((m) => (m?.waNumber ? api(`/api/visits/${i.visitId}/sends`, { body: { channel: 'whatsapp', to: m.waNumber, sections: [] } }).then(() => q.refetch()) : null))}
+                      title="WhatsApp reminder with the date"
+                    >
+                      WhatsApp
+                    </button>
+                  )}
+                  {i.patient.email && (
+                    <a className="button small" href={`mailto:${encodeURIComponent(i.patient.email)}?subject=${encodeURIComponent('Your follow-up visit')}&body=${encodeURIComponent(`Namaste ${i.patient.name}, your follow-up visit is due ${i.words}${i.time ? ` at ${i.time}` : ''}. ${i.note ?? ''}`)}`}>
+                      Email
+                    </a>
+                  )}
+                  {i.state !== 'came' && (
+                    <button className="small" onClick={() => nav(`/appointments?patient=${i.patient.id}`)} title="Book this patient">
+                      Book
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
