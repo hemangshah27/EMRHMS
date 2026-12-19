@@ -11,6 +11,7 @@
  * Everything here is pure, so the setup screen preview, the appointment screen and the server agree.
  */
 import { z } from 'zod';
+import { addDays } from './followup.js';
 
 export const SITTING_PATTERNS = ['weekly', 'nth', 'monthdays', 'dates'] as const;
 export type SittingPattern = (typeof SITTING_PATTERNS)[number];
@@ -79,10 +80,6 @@ export function weekdayOf(ymd: string): number {
 }
 function daysInMonth(y: number, m: number): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
-}
-export function addDays(ymd: string, n: number): string {
-  const { y, m, d } = parts(ymd);
-  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 /** Which of its weekday in the month a date is: 1..5, and whether it is the last one. */
 export function nthWeekdayOf(ymd: string): { nth: number; last: boolean } {
